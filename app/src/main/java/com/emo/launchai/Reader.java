@@ -1,0 +1,8 @@
+package com.emo.launchai;
+import android.accessibilityservice.AccessibilityService; import android.view.accessibility.*; import android.view.*; import android.widget.*; import android.graphics.PixelFormat;
+public class Reader extends AccessibilityService {
+ WindowManager wm; Button bubble;
+ @Override protected void onServiceConnected(){wm=(WindowManager)getSystemService(WINDOW_SERVICE);bubble=new Button(this);bubble.setText("AI: Oku");WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.RIGHT;p.y=80;wm.addView(bubble,p);bubble.setOnClickListener(v->{AccessibilityNodeInfo root=getRootInActiveWindow();StringBuilder b=new StringBuilder();if(root!=null){walk(root,b,0);root.recycle();}Toast.makeText(this,b.length()==0?"Okunabilir metin yok":b.substring(0,Math.min(350,b.length())),Toast.LENGTH_LONG).show();});bubble.setOnLongClickListener(v->{disableSelf();return true;});}
+ void walk(AccessibilityNodeInfo n,StringBuilder b,int depth){if(depth>30||b.length()>1000||n.isPassword())return;CharSequence t=n.getText();if(t!=null)b.append(t).append(" | ");for(int i=0;i<n.getChildCount()&&b.length()<1000;i++){AccessibilityNodeInfo c=n.getChild(i);if(c!=null){walk(c,b,depth+1);c.recycle();}}}
+ @Override public void onAccessibilityEvent(AccessibilityEvent e){} @Override public void onInterrupt(){} @Override public void onDestroy(){if(wm!=null&&bubble!=null)wm.removeView(bubble);super.onDestroy();}
+}
