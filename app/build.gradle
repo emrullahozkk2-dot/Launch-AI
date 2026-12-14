@@ -1,0 +1,4 @@
+plugins { id 'com.android.application' }
+android { namespace 'com.emo.launchai'; compileSdk 35
+ defaultConfig { applicationId 'com.emo.launchai'; minSdk 29; targetSdk 29; versionCode 1; versionName '0.1' }
+}
