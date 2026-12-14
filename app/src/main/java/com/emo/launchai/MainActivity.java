@@ -1,0 +1,10 @@
+package com.emo.launchai;
+import android.app.*; import android.os.*; import android.content.*; import android.provider.Settings; import android.speech.RecognizerIntent; import android.speech.tts.TextToSpeech; import android.widget.*; import java.util.*;
+public class MainActivity extends Activity {
+ TextToSpeech tts; boolean ready; TextView status;
+ @Override public void onCreate(Bundle b){super.onCreate(b); LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,24,24,24);setContentView(l);status=new TextView(this);status.setText("Launch AI v0.1 — araç bağlantısı olmadan test");l.addView(status);tts=new TextToSpeech(this,s->{if(s==TextToSpeech.SUCCESS)ready=tts.setLanguage(new Locale("tr","TR"))>=0;});button(l,"Ekran okuyucu ayarları",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));button(l,"Türkçe ses testi",()->say("Launch asistanı hazır."));button(l,"Sesli komut testi",()->{try{Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"tr-TR");startActivityForResult(i,1);}catch(Exception e){status.setText("Ses tanıma hizmeti bulunamadı.");}}); }
+ void button(LinearLayout l,String s,Runnable r){Button b=new Button(this);b.setText(s);b.setOnClickListener(v->r.run());l.addView(b);}
+ void say(String s){status.setText(s);if(ready)tts.speak(s,TextToSpeech.QUEUE_FLUSH,null,"test");}
+ @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==1&&c==RESULT_OK&&d!=null){ArrayList<String> a=d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(a!=null&&!a.isEmpty())say("Komut alındı: "+a.get(0));}}
+ @Override protected void onDestroy(){if(tts!=null)tts.shutdown();super.onDestroy();}
+}
