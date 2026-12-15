@@ -1,4 +1,24 @@
 plugins { id 'com.android.application' }
+def signingPath = System.getenv('LAUNCH_AI_KEYSTORE')
+def signingPassword = System.getenv('LAUNCH_AI_STORE_PASSWORD')
+def signingAlias = System.getenv('LAUNCH_AI_KEY_ALIAS')
+def signingKeyPassword = System.getenv('LAUNCH_AI_KEY_PASSWORD')
+def stableSigning = [signingPath, signingPassword, signingAlias, signingKeyPassword].every { it }
 android { namespace 'com.emo.launchai'; compileSdk 35
  defaultConfig { applicationId 'com.emo.launchai'; minSdk 29; targetSdk 35; versionCode 5; versionName '0.1.4' }
+ signingConfigs {
+   if (stableSigning) {
+     stable {
+       storeFile file(signingPath)
+       storePassword signingPassword
+       keyAlias signingAlias
+       keyPassword signingKeyPassword
+     }
+   }
+ }
+ buildTypes {
+   release {
+     if (stableSigning) signingConfig signingConfigs.stable
+   }
+ }
 }
