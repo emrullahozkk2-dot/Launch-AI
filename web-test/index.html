@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="tr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#101820"><title>Launch AI – Cudi Web Test</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101820;color:#eef3f6;font:16px/1.5 system-ui,sans-serif;min-height:100vh}main{max-width:1000px;margin:auto;padding:32px 24px 48px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #293943;padding-bottom:24px;margin-bottom:28px}.brand{display:flex;align-items:center;gap:13px;font-size:23px;font-weight:800;letter-spacing:-.6px}.logo{background:#e2a947;color:#101820;width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font-size:28px}.sub{color:#a8b8c5;font-size:14px}.tag{border:1px solid #3b4e59;padding:5px 12px;border-radius:30px;color:#a8b8c5;font-size:14px}.layout{display:grid;grid-template-columns:1.3fr 1fr;gap:20px}.panel{background:#17242d;border:1px solid #2b3d48;border-radius:18px;padding:24px}.hero{text-align:center}.hero h1{font-size:30px;margin:12px 0 2px}.mic{margin:20px auto;width:124px;height:124px;border-radius:50%;background:#21343e;display:grid;place-items:center;color:#e2a947;border:2px solid #3e5661}.mic.live{border-color:#5cd9b2;box-shadow:0 0 0 10px #5cd9b21a;color:#5cd9b2}.state{display:inline-flex;align-items:center;gap:8px;color:#c7d7de}.dot{width:9px;height:9px;border-radius:50%;background:#a6bbc9}.live+.state .dot{background:#5cd9b2}.result{min-height:74px;padding:13px;background:#101820;border-radius:12px;margin:18px 0;text-align:left;overflow-wrap:anywhere}.result .sub{display:block}.buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px}button{border:0;border-radius:9px;background:#273a45;color:#f4f8fa;font:inherit;font-weight:650;padding:12px;cursor:pointer}button.primary{background:#e2a947;color:#172029}button:disabled{opacity:.45;cursor:not-allowed}button:hover:not(:disabled){filter:brightness(1.12)}button:focus-visible,input:focus-visible{outline:2px solid #5cd9b2;outline-offset:3px}h2{font-size:19px;margin:0 0 14px}h3{font-size:15px;margin:17px 0 6px}.cmd{display:flex;gap:8px}input{min-width:0;width:100%;border:1px solid #405560;background:#101820;color:#eef3f6;border-radius:9px;padding:11px;font:inherit}.chips{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}.chips button{font-size:13px;font-weight:500;padding:7px 10px}ul{padding-left:20px;margin:8px 0;color:#b8c9d2}li{margin:6px 0}.log{height:170px;overflow:auto;background:#101820;border-radius:9px;padding:10px;margin:14px 0 0;color:#b9c9d2;font-size:14px}.log div{padding:5px 0;border-bottom:1px solid #25333b;white-space:pre-wrap;overflow-wrap:anywhere}.foot{margin-top:20px;font-size:14px;color:#a8b8c5}.wide{grid-column:1/-1}.warn{color:#e2a947;font-size:14px}.label{font-weight:600}@media(max-width:750px){main{padding:20px 14px}.layout{grid-template-columns:1fr}.wide{grid-column:auto}.panel{padding:18px}.tag{font-size:12px}.brand{font-size:20px}}
+</style></head>
+<body><main><header><div class="brand"><div class="logo">C</div><div>Launch AI<div class="sub">Cudi · Bilgisayar test sürümü</div></div></div><div class="tag">WEB 0.1.0</div></header>
+<div class="layout"><section class="panel hero"><div class="sub">Türkçe · tr-TR</div><h1>Cudi seni dinliyor</h1><p class="sub">Sesli komutu test etmek için mikrofonu başlat.</p><div id="mic" class="mic" aria-hidden="true"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg></div><div class="state"><span class="dot"></span><span id="state" role="status">Dinleme kapalı</span></div><div class="result"><span class="sub">Algılanan konuşma</span><span id="heard">Henüz konuşma yok.</span></div><div class="buttons"><button id="wake" class="primary">Cudi modunu aç</button><button id="single">Tek komut dinle</button><button id="stop" disabled>Dinlemeyi kapat</button><button id="tts">Türkçe ses testi</button></div><p id="support" class="warn"></p></section>
+<section class="panel"><h2>Komut merkezi</h2><form id="form" class="cmd"><input id="command" aria-label="Yazılı komut" placeholder="Cudi başla" autocomplete="off"><button type="submit">Gönder</button></form><div class="chips" id="chips"><button>Cudi başla</button><button>Launch aç</button><button>Cudi bekle</button><button>Cudi dur</button></div><h3>Sonuç</h3><div id="reply" class="result" role="status">Komut bekleniyor.</div><h3>Test kaydı</h3><div id="log" class="log" role="log"><div>Web testi hazır.</div></div><button id="clear" style="margin-top:10px;width:100%">Kaydı temizle</button></section>
+<section class="panel wide"><h2>Tarayıcı test sınırları</h2><ul><li><b>Cudi başla:</b> Mikrofon açıkken uyandırır, sonraki komutu dinler.</li><li><b>Launch aç:</b> Komut tanınır ama bilgisayardaki veya Android'deki Launch uygulaması açılmaz.</li><li>Arka planda sürekli dinleme, Android ekran okuma ve X431 cihazına bağlantı bu sürümde yoktur.</li><li>Chrome ses tanıma için çevrimiçi hizmet kullanabilir. Bu web sayfası ses kaydı veya transkript saklamaz.</li></ul></section></div>
+<p class="foot">Bağımsız web test sürümü · Gerçek araç işlemleri gerçekleştirilmez.</p></main>
+<script>
+'use strict';
+function normalize(text){return text.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim()}
+function classify(text){
+ const n=normalize(text);
+ if(/\bcudi (kapan|dur)\b/.test(n))return {type:'stop'};
+ if(/\bcudi bekle\b/.test(n))return {type:'wait'};
+ const m=n.match(/\bcudi basla\b(.*)/);if(m)return {type:'wake',tail:m[1].trim()};
+ if(/^(launch|lanc|lonc|lounch|lanç)( uygulamasini)? ac$/.test(n)||/^(x ?431)( uygulamasini)? ac$/.test(n))return {type:'launch'};
+ return {type:'other'};
+}
+const $=id=>document.getElementById(id);
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,mode='off',awake=false,timer=null,generation=0,speaking=false,visible=true;
+function log(message){const line=document.createElement('div');line.textContent=new Date().toLocaleTimeString('tr-TR')+' · '+message;$('log').prepend(line);while($('log').children.length>70)$('log').lastChild.remove()}
+function state(s,live=false){$('state').textContent=s;$('mic').classList.toggle('live',live);$('wake').disabled=!SR||mode!=='off';$('single').disabled=!SR||mode!=='off';$('stop').disabled=mode==='off'&&!rec}
+function show(message){$('reply').textContent=message;log(message)}
+function say(message,resume=false){
+ show(message);let done=false;const id=generation;
+ const finish=()=>{if(done)return;done=true;clearTimeout(fallback);if(id!==generation)return;speaking=false;if(resume&&mode!=='off')schedule(450)};
+ const fallback=setTimeout(finish,8500);
+ if(!('speechSynthesis' in window)){finish();return}
+ const utter=new SpeechSynthesisUtterance(message);utter.lang='tr-TR';const voice=speechSynthesis.getVoices().find(v=>v.lang.toLowerCase().startsWith('tr'));if(!voice){log('Türkçe ses paketi bulunamadı; tarayıcı varsayılan sesi deneyebilir.')}else utter.voice=voice;
+ speaking=true;utter.onend=finish;utter.onerror=()=>{log('Seslendirme tamamlanamadı.');finish()};speechSynthesis.cancel();speechSynthesis.speak(utter);
+}
+function stop(message='Dinleme kapalı'){generation++;clearTimeout(timer);mode='off';awake=false;speaking=false;if(rec){const r=rec;rec=null;try{r.abort()}catch{}}if('speechSynthesis' in window)speechSynthesis.cancel();state(message)}
+function replyFor(text){const c=classify(text);return c.type==='launch'?'Launch aç komutu tanındı. Web testinde uygulama açılmaz.':'Komut alındı: '+text}
+function process(text,fromVoice=false){
+ $('heard').textContent=text;log((fromVoice?'Ses: ':'Yazı: ')+text);const c=classify(text);
+ if(c.type==='stop'){stop();say('Dinlemeyi kapattım.');return}
+ if(c.type==='wait'){awake=false;if(mode==='wake')state('Cudi başla demeni bekliyorum…');say('Bekliyorum.',mode==='wake');return}
+ if(c.type==='wake'){awake=true;if(c.tail){awake=false;say(replyFor(c.tail),mode==='wake');return}if(mode==='wake')state('Cudi hazır · sonraki komutu söyle');say('Buradayım, seni dinliyorum.',mode==='wake');return}
+ if(fromVoice&&mode==='wake'&&!awake){state('Cudi başla demeni bekliyorum…');schedule(300);return}
+ awake=false;say(replyFor(text),mode==='wake');
+}
+function schedule(delay){clearTimeout(timer);if(mode==='wake'&&!speaking&&!document.hidden)timer=setTimeout(listen,delay)}
+function listen(){
+ if(!SR||mode==='off'||rec||speaking||document.hidden)return;
+ const r=new SR(),id=generation;rec=r;r.lang='tr-TR';r.continuous=false;r.interimResults=true;r.maxAlternatives=1;let final='',failed=false;
+ r.onstart=()=>{if(id===generation)state(mode==='wake'&&!awake?'Cudi başla demeni bekliyorum…':'Dinliyorum…',true)};
+ r.onresult=e=>{if(id!==generation)return;let interim='';for(let j=e.resultIndex;j<e.results.length;j++){let t=e.results[j][0].transcript;if(e.results[j].isFinal)final+=' '+t;else interim+=' '+t}$('heard').textContent=(final||interim).trim()};
+ r.onerror=e=>{if(id!==generation)return;failed=true;const recover=['no-speech','aborted'].includes(e.error);if(!recover){const message=({'not-allowed':'Mikrofon izni verilmedi. Chrome adres çubuğundan izin ver.','service-not-allowed':'Chrome ses tanıma hizmetine izin vermedi.','network':'Ses tanıma ağına erişilemedi. İnternet bağlantını kontrol et.','audio-capture':'Mikrofon bulunamadı. Windows ses ayarlarını kontrol et.'})[e.error]||'Ses tanıma hatası: '+e.error;stop(message);log(message)}else{state('Ses algılanmadı.');if(mode==='wake')schedule(800)}};
+ r.onend=()=>{if(id!==generation)return;rec=null;state(mode==='wake'?'Cudi modu açık':'Dinleme kapalı');if(final.trim()){if(mode==='single')mode='off';state(mode==='off'?'Dinleme kapalı':'Cudi modu açık');process(final.trim(),true)}else if(mode==='wake')schedule(800);else{mode='off';state('Dinleme kapalı');if(!failed)log('Konuşma algılanmadı.')}};
+ try{r.start()}catch(e){stop('Mikrofon başlatılamadı: '+e.message);log('Mikrofon başlatma hatası.')}
+}
+function start(m){stop();mode=m;state('Mikrofon başlatılıyor…');listen()}
+$('wake').onclick=()=>start('wake');$('single').onclick=()=>start('single');$('stop').onclick=()=>stop();$('tts').onclick=()=>{stop();say('Merhaba Emrullah. Launch asistanı hazır.')};
+$('form').onsubmit=e=>{e.preventDefault();const t=$('command').value.trim();if(t){stop();process(t);$('command').value=''}};
+$('chips').onclick=e=>{if(e.target.tagName==='BUTTON'){stop();process(e.target.textContent)}};
+$('clear').onclick=()=>{$('log').replaceChildren()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode!=='off'){stop('Sekme gizlendi. Dinleme durduruldu.');log('Güvenlik için arka plan dinlemesi kapatıldı.')}});
+window.addEventListener('pagehide',()=>stop());
+if(!SR)$('support').textContent='Bu tarayıcıda ses tanıma desteklenmiyor. Masaüstü Chrome kullan veya komutu yaz.';
+else if(!window.isSecureContext)$('support').textContent='Mikrofon için HTTPS gereklidir.';
+else $('support').textContent='İlk kullanımda Chrome mikrofon izni isteyecektir.';
+state('Dinleme kapalı');
+</script></body></html>
