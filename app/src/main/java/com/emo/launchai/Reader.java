@@ -165,7 +165,7 @@ public class Reader extends AccessibilityService {
     }
 
     void askClaude(final String question, final String screen, final String pkg) {
-        final String key = prefs().getString("key", "");
+        final String key = prefs().getString("key", "").replaceAll("\\s", "");
         if (key.isEmpty()) {
             showPanel("API anahtarı kayıtlı değil, yerel özet:\n\n" + localReport(screen));
             return;
@@ -213,7 +213,7 @@ public class Reader extends AccessibilityService {
                     if (out.isEmpty()) out = "Claude boş cevap döndü.";
                 }
             } catch (Exception e) {
-                out = "Bağlantı hatası: " + e.getMessage() + ". İnternet bağlantısını kontrol et.";
+                out = "Bağlantı hatası (" + e.getClass().getSimpleName() + "): " + e.getMessage();
             }
             final String result = out;
             handler.post(() -> {
