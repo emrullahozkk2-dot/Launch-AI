@@ -193,13 +193,20 @@ public class Reader extends AccessibilityService {
 
     // ---------- Komut yönlendirme ----------
     void handleCommand(String raw) {
-        String t = raw.toLowerCase(new Locale("tr", "TR")).trim();
+        String t = raw.toLowerCase(new Locale("tr", "TR")).trim()
+            .replaceAll("(?<![\\p{L}])(lan[cç]\\p{L}*|launç\\p{L}*|lon[cç]\\p{L}*|layn\\p{L}*|loan[cç]\\p{L}*|lunch|launch\\p{L}*)", "launch");
         showCaption("Komut: " + raw);
+        Updater.lastActivity = System.currentTimeMillis();
 
         if (t.matches("(sus|dur|sessiz ol|sus artık)")) {
             if (tts != null) tts.stop();
             hidePanel();
             finishSpeech();
+            return;
+        }
+        if (t.matches(".*(asistanı güncelle|kendini güncelle|uygulamayı güncelle|asistan güncelle).*")) {
+            speak("Güncelleme kontrol ediliyor.");
+            Updater.check(getApplicationContext(), true);
             return;
         }
         if (t.matches("(geri|geri git|geri dön)")) {
@@ -469,7 +476,31 @@ public class Reader extends AccessibilityService {
         }
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
+    static final Pattern INSTALL_BTN = Pattern.compile("(?iu)(yükle|güncelle|install|update|devam|continue)");
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (e == null || e.getPackageName() == null || System.currentTimeMillis() > Updater.armedUntil) return;
+        String pk = e.getPackageName().toString();
+        if (!pk.contains("packageinstaller") && !pk.contains("permissioncontroller")) return;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null) clickByText(root, 0);
+    }
+
+    boolean clickByText(AccessibilityNodeInfo n, int depth) {
+        if (depth > 25) return false;
+        CharSequence t = n.getText();
+        if (t != null && n.isEnabled() && INSTALL_BTN.matcher(t.toString().trim()).matches()) {
+            AccessibilityNodeInfo c = n;
+            while (c != null && !c.isClickable()) c = c.getParent();
+            if (c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo ch = n.getChild(i);
+            if (ch != null && clickByText(ch, depth + 1)) return true;
+        }
+        return false;
+    }
     @Override public void onInterrupt() {}
 
     @Override

@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -38,7 +40,7 @@ public class VoiceService extends Service implements RecognitionListener {
     static final String MODEL_NAME = "vosk-model-small-tr-0.3";
     static final String MODEL_URL = "https://alphacephei.com/vosk/models/" + MODEL_NAME + ".zip";
     static final Pattern WAKE = Pattern.compile(
-        "(?:(?<![\\p{L}])(?:hey|hay|ey|he|hi)\\s+)?(?<![\\p{L}])(?:cudi|cüdi|judi|kudi|çudi|cuti|cudy|gudi|güdi|cuddi|cuddy)(?![\\p{L}])");
+        "(?:(?<![\\p{L}])(?:hey|hay|ey|he|hi)\\s+)?(?<![\\p{L}])(?:asistan\\p{L}*|asistent\\p{L}*|asisten\\p{L}*|asistın\\p{L}*|cudi|cüdi|judi|kudi|çudi|cuti|cudy|gudi|güdi)(?![\\p{L}])");
 
     static VoiceService instance;
 
@@ -47,6 +49,13 @@ public class VoiceService extends Service implements RecognitionListener {
     PowerManager.WakeLock wakeLock;
     boolean started;
     long awakeUntil;
+    final Handler hh = new Handler(Looper.getMainLooper());
+    final Runnable chk = new Runnable() {
+        public void run() {
+            if (!isAwake()) Updater.check(getApplicationContext(), false);
+            hh.postDelayed(this, 20 * 60 * 1000L);
+        }
+    };
 
     static boolean isAwake() {
         return instance != null && SystemClock.elapsedRealtime() < instance.awakeUntil;
@@ -70,6 +79,8 @@ public class VoiceService extends Service implements RecognitionListener {
             started = true;
             new Thread(this::boot).start();
         }
+        hh.removeCallbacks(chk);
+        hh.postDelayed(chk, 45000);
         return START_STICKY;
     }
 
@@ -111,7 +122,7 @@ public class VoiceService extends Service implements RecognitionListener {
             speech = new SpeechService(r, 16000.0f);
             speech.startListening(this);
             Reader.eye(Reader.IDLE);
-            Reader.caption("Cudi dinlemede. \"Hey Cudi\" de.");
+            Reader.caption("Asistan dinlemede. \"Hey Asistan\" de.");
             startFg("Cudi dinliyor");
         } catch (Exception e) {
             started = false;
@@ -246,6 +257,7 @@ public class VoiceService extends Service implements RecognitionListener {
     @Override
     public void onDestroy() {
         instance = null;
+        hh.removeCallbacks(chk);
         if (speech != null) {
             speech.stop();
             speech.shutdown();

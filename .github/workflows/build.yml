@@ -1,7 +1,14 @@
-name: Android test APK
+name: Android APK
 on: [push, workflow_dispatch]
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: build
+  cancel-in-progress: true
+env:
+  LAUNCH_AI_STORE_PASSWORD: ${{ secrets.LAUNCH_AI_STORE_PASSWORD }}
+  LAUNCH_AI_KEY_ALIAS: launchai
+  LAUNCH_AI_KEY_PASSWORD: ${{ secrets.LAUNCH_AI_KEY_PASSWORD }}
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,8 +21,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Imza anahtarini hazirla
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$LAUNCH_AI_STORE_PASSWORD" ] && [ -n "$LAUNCH_AI_KEY_PASSWORD" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/launch-ai.jks"
+            echo "LAUNCH_AI_KEYSTORE=$RUNNER_TEMP/launch-ai.jks" >> "$GITHUB_ENV"
+          else
+            echo "UYARI: Imzalama Secrets eksik, guncelleme yayinlanmayacak"
+          fi
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: launch-ai-test-apk
           path: app/build/outputs/apk/debug/*.apk
+      - name: Yayinla (latest)
+        if: env.LAUNCH_AI_KEYSTORE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VC=$(grep -o "versionCode [0-9]*" app/build.gradle | grep -o "[0-9]*")
+          cp app/build/outputs/apk/debug/*.apk launch-ai.apk
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest launch-ai.apk --title "Launch AI (surum $VC)" --notes "versionCode=$VC" --target "$GITHUB_SHA"
