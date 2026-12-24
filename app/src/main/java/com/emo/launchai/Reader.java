@@ -44,7 +44,7 @@ public class Reader extends AccessibilityService {
     static final String SYSTEM_PROMPT =
         "Sen deneyimli bir otomotiv elektroniği ve motor tanı asistanısın. "
         + "Kullanıcı bir Launch X431 tanı cihazının ekranından okunan metni ve bir sesli komut gönderir. "
-        + "Türkçe, kısa ve net cevap ver. Ekranda görünen hata kodlarını (DTC), canlı veri değerlerini "
+        + "Türkçe, kısa ve net cevap ver. Düz metin yaz: yıldız, diyez, kalın yazı gibi biçim işaretleri kullanma. Ekranda görünen hata kodlarını (DTC), canlı veri değerlerini "
         + "(EGR, DPF, basınç farkı, yakıt trimi vb.), birimleri ve hedef/gerçek değer farklarını yorumla. "
         + "Sonra yapılacak sonraki testi adım adım söyle. Emin olmadığın yerde bunu açıkça belirt. "
         + "Ekranda ilgili veri yoksa uydurma, kullanıcıya hangi ekranı açması gerektiğini söyle. "
@@ -209,7 +209,7 @@ public class Reader extends AccessibilityService {
                         JSONObject blk = ca.getJSONObject(i);
                         if ("text".equals(blk.optString("type"))) t.append(blk.optString("text"));
                     }
-                    out = t.toString().trim();
+                    out = t.toString().trim().replaceAll("(?m)^\\s*[*-]\\s+", "- ").replaceAll("[*#`]", "");
                     if (out.isEmpty()) out = "Claude boş cevap döndü.";
                 }
             } catch (Exception e) {
