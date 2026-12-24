@@ -39,16 +39,22 @@ import java.util.zip.ZipInputStream;
 public class VoiceService extends Service implements RecognitionListener {
     static final String MODEL_NAME = "vosk-model-small-tr-0.3";
     static final String MODEL_URL = "https://alphacephei.com/vosk/models/" + MODEL_NAME + ".zip";
-    static final Pattern WAKE = Pattern.compile(
-        "(?:(?<![\\p{L}])(?:hey|hay|ey|he|hi)\\s+)?(?<![\\p{L}])(?:asistan\\p{L}*|asistent\\p{L}*|asisten\\p{L}*|asistın\\p{L}*|cudi|cüdi|judi|kudi|çudi|cuti|cudy|gudi|güdi)(?![\\p{L}])");
-
+    static final long SESSION_MS = 10 * 60 * 1000L;
     static VoiceService instance;
+    private volatile boolean paused;
+    private final Runnable expire = () -> {
+        if (!paused && !isAwake()) {
+            Reader.resetConversation();
+            Reader.eye(Reader.IDLE);
+            Reader.caption("Sohbet beklemede. Hey Asistan de.");
+        }
+    };
 
     Model model;
     SpeechService speech;
     PowerManager.WakeLock wakeLock;
     boolean started;
-    long awakeUntil;
+    volatile long awakeUntil;
     final Handler hh = new Handler(Looper.getMainLooper());
     final Runnable chk = new Runnable() {
         public void run() {
@@ -61,9 +67,31 @@ public class VoiceService extends Service implements RecognitionListener {
         return instance != null && SystemClock.elapsedRealtime() < instance.awakeUntil;
     }
 
+    static void extendSession() {
+        VoiceService s = instance;
+        if (s != null && isAwake()) s.activate();
+    }
+
+    private void activate() {
+        awakeUntil = SystemClock.elapsedRealtime() + SESSION_MS;
+        hh.removeCallbacks(expire);
+        hh.postDelayed(expire, SESSION_MS + 50);
+    }
+
+    static void sleep() {
+        VoiceService s = instance;
+        if (s != null) {
+            s.awakeUntil = 0;
+            s.hh.removeCallbacks(s.expire);
+        }
+    }
+
     static void pause(boolean p) {
         VoiceService s = instance;
-        if (s != null && s.speech != null) s.speech.setPause(p);
+        if (s != null) {
+            s.paused = p;
+            if (s.speech != null) s.speech.setPause(p);
+        }
     }
 
     @Override
@@ -197,28 +225,29 @@ public class VoiceService extends Service implements RecognitionListener {
     }
 
     void handle(String text) {
-        Reader.caption("Duydum: " + text);
-        long now = SystemClock.elapsedRealtime();
-        Matcher m = WAKE.matcher(text);
-        if (m.find()) {
-            String rest = text.substring(m.end()).replaceAll("^[\\s,.!?]+", "");
-            if (Reader.instance == null) {
-                Toast.makeText(this, "Erişilebilirlik servisi kapalı: Ekran okuyucu ayarlarından aç.", Toast.LENGTH_LONG).show();
-                return;
-            }
-            if (rest.length() >= 3) {
-                awakeUntil = 0;
-                Reader.command(rest);
-            } else {
-                awakeUntil = now + 10000;
-                Reader.eye(Reader.LISTEN);
-                Reader.say("Buyur.");
-            }
-        } else if (now < awakeUntil) {
-            awakeUntil = 0;
-            Reader.command(text);
+        if (paused) return;
+        String rest = VoiceCommands.afterWake(text);
+        if (rest == null && !isAwake()) return;
+        if (Reader.instance == null) {
+            Toast.makeText(this, "Erişilebilirlik servisini aç.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String command = rest == null ? text : rest;
+        if (VoiceCommands.sleepCommand(command)) {
+            sleep();
+            pause(true);
+            Reader.command("sohbeti bitir");
+            return;
+        }
+        if (!isAwake()) Reader.resetConversation();
+        activate();
+        Reader.caption("Duydum: " + command);
+        Reader.eye(Reader.LISTEN);
+        pause(true);
+        if (command.trim().isEmpty()) {
+            Reader.say("Buyur, seni dinliyorum.");
         } else {
-            Reader.eye(Reader.IDLE);
+            Reader.command(command);
         }
     }
 
@@ -226,9 +255,9 @@ public class VoiceService extends Service implements RecognitionListener {
     public void onPartialResult(String h) {
         try {
             String t = norm(new JSONObject(h).optString("partial"));
-            if (!t.isEmpty() && WAKE.matcher(t).find()) Reader.eye(Reader.LISTEN);
-        } catch (Exception ignored) {
-        }
+            if (!paused && !t.isEmpty() && (isAwake() || VoiceCommands.afterWake(t) != null))
+                Reader.eye(Reader.LISTEN);
+        } catch (Exception ignored) {}
     }
 
     @Override
@@ -236,8 +265,7 @@ public class VoiceService extends Service implements RecognitionListener {
         try {
             String t = norm(new JSONObject(h).optString("text"));
             if (!t.isEmpty()) handle(t);
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) {}
     }
 
     @Override
@@ -258,6 +286,7 @@ public class VoiceService extends Service implements RecognitionListener {
     public void onDestroy() {
         instance = null;
         hh.removeCallbacks(chk);
+        hh.removeCallbacks(expire);
         if (speech != null) {
             speech.stop();
             speech.shutdown();
