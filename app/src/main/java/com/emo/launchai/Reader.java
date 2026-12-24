@@ -1,19 +1,16 @@
 package com.emo.launchai;
 
 import android.accessibilityservice.AccessibilityService;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -34,155 +31,313 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.Locale;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class Reader extends AccessibilityService {
-    static final String SYSTEM_PROMPT =
-        "Sen deneyimli bir otomotiv elektroniği ve motor tanı asistanısın. "
-        + "Kullanıcı bir Launch X431 tanı cihazının ekranından okunan metni ve bir sesli komut gönderir. "
-        + "Türkçe, kısa ve net cevap ver. Düz metin yaz: yıldız, diyez, kalın yazı gibi biçim işaretleri kullanma. Ekranda görünen hata kodlarını (DTC), canlı veri değerlerini "
-        + "(EGR, DPF, basınç farkı, yakıt trimi vb.), birimleri ve hedef/gerçek değer farklarını yorumla. "
-        + "Sonra yapılacak sonraki testi adım adım söyle. Emin olmadığın yerde bunu açıkça belirt. "
-        + "Ekranda ilgili veri yoksa uydurma, kullanıcıya hangi ekranı açması gerektiğini söyle. "
-        + "Kesin teşhis koyma ve doğrulanmadan parça değişimi önerme; son karar teknisyende.";
+    static final int IDLE = 0, LISTEN = 1, THINK = 2, SPEAK = 3, ERR = 4, LOAD = 5;
+    static Reader instance;
 
+    static final String SYS_AGENT =
+        "Sen deneyimli bir otomotiv elektroniği ve motor tanı asistanısın ve bir Launch X431 tanı cihazını sesle yönetiyorsun. "
+        + "Kullanıcı sesli bir komut verdi. Sana ekrandaki numaralı tıklanabilir öğeler ve ekran metni verilir. "
+        + "Kullanıcı bir menüye girmek, bir seçeneği açmak veya bir işlem başlatmak istiyorsa, listeden en uygun öğeyi seç "
+        + "ve ilk satıra yalnızca TIKLA ve numarasını yaz (örnek: TIKLA 7). İkinci satıra kullanıcıya söylenecek tek kısa Türkçe cümle yaz. "
+        + "Kullanıcı bir soru soruyor ya da ekrandaki değerlerin yorumunu istiyorsa ilk satıra CEVAP yaz, altına kısa Türkçe yorum yaz: "
+        + "hata kodlarını, canlı veri değerlerini (EGR, DPF, basınç farkı, yakıt trimi vb.) yorumla ve sonraki testi söyle. "
+        + "Silme, sıfırlama, kodlama, programlama, yazma, adaptasyon, güncelleme gibi araca yazan ya da veri silen işlemler için asla TIKLA kullanma; "
+        + "ilk satıra ONAY yaz ve işlemi kullanıcının elle yapması gerektiğini söyle. "
+        + "Uygun öğe yoksa uydurma, CEVAP yaz ve hangi ekranı açması gerektiğini söyle. "
+        + "Düz metin yaz: yıldız, diyez, kalın yazı gibi biçim işaretleri kullanma. Kesin teşhis koyma, son karar teknisyende.";
+
+    static final Pattern DANGER = Pattern.compile(
+        "(?iu)(?<![\\p{L}])(sil|delete|erase|clear|reset|sıfırla\\w*|program\\w*|kodla\\w*|coding|flash\\w*|write|yaz\\w*|adapt\\w*|immo\\w*|update|güncelle\\w*|format)(?![\\p{L}])");
+
+    static class Item {
+        AccessibilityNodeInfo node;
+        String label;
+        Item(AccessibilityNodeInfo n, String l) {
+            node = n;
+            label = l;
+        }
+    }
+
+    interface Cb {
+        void done(String text, boolean error);
+    }
+
+    final Handler handler = new Handler(Looper.getMainLooper());
     WindowManager wm;
-    LinearLayout bar;
+    LinearLayout eyeBox;
+    EyeView eyeView;
+    TextView captionView;
     LinearLayout panel;
     TextView panelText;
     TextToSpeech tts;
     boolean ttsReady;
-    SpeechRecognizer rec;
-    final Handler handler = new Handler(Looper.getMainLooper());
 
+    final Runnable hideCaption = () -> {
+        if (captionView != null) captionView.setVisibility(View.GONE);
+    };
+    final Runnable hidePanelRun = this::hidePanel;
+
+    // ---------- Dışarıdan çağrılanlar ----------
+    static void eye(final int s) {
+        final Reader r = instance;
+        if (r != null) r.handler.post(() -> r.eyeView.setState(s));
+    }
+
+    static void caption(final String t) {
+        final Reader r = instance;
+        if (r != null) r.handler.post(() -> r.showCaption(t));
+    }
+
+    static void say(final String t) {
+        final Reader r = instance;
+        if (r != null) r.handler.post(() -> r.speak(t));
+    }
+
+    static void command(final String t) {
+        final Reader r = instance;
+        if (r != null) r.handler.post(() -> r.handleCommand(t));
+    }
+
+    // ---------- Kurulum ----------
     @Override
     protected void onServiceConnected() {
+        instance = this;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+
         tts = new TextToSpeech(this, s -> {
             if (s == TextToSpeech.SUCCESS) {
                 ttsReady = tts.setLanguage(new Locale("tr", "TR")) >= TextToSpeech.LANG_AVAILABLE;
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    public void onStart(String id) {
+                        VoiceService.pause(true);
+                        eye(SPEAK);
+                    }
+
+                    public void onDone(String id) {
+                        finishSpeech();
+                    }
+
+                    public void onError(String id) {
+                        finishSpeech();
+                    }
+                });
             }
         });
 
-        bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.VERTICAL);
-        Button read = new Button(this);
-        read.setText("AI: Oku");
-        read.setOnClickListener(v -> analyze("Ekrandaki verileri yorumla."));
-        read.setOnLongClickListener(v -> {
-            disableSelf();
+        eyeBox = new LinearLayout(this);
+        eyeBox.setOrientation(LinearLayout.VERTICAL);
+        eyeBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        eyeView = new EyeView(this);
+        eyeView.setOnClickListener(v -> {
+            if (panel != null && panel.getVisibility() == View.VISIBLE) hidePanel();
+            else if (panel != null) panel.setVisibility(View.VISIBLE);
+        });
+        eyeView.setOnLongClickListener(v -> {
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
             return true;
         });
-        Button mic = new Button(this);
-        mic.setText("AI: Sor");
-        mic.setOnClickListener(v -> listenOnce());
-        bar.addView(read);
-        bar.addView(mic);
+        captionView = new TextView(this);
+        captionView.setTextColor(Color.WHITE);
+        captionView.setTextSize(12);
+        captionView.setBackgroundColor(Color.parseColor("#CC101820"));
+        captionView.setPadding(12, 6, 12, 6);
+        captionView.setMaxWidth((int) (getResources().getDisplayMetrics().density * 240));
+        captionView.setVisibility(View.GONE);
+        eyeBox.addView(eyeView);
+        eyeBox.addView(captionView);
+
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.RIGHT;
-        p.y = 80;
-        wm.addView(bar, p);
+        p.x = 16;
+        p.y = 60;
+        wm.addView(eyeBox, p);
+    }
+
+    void finishSpeech() {
+        handler.postDelayed(() -> {
+            VoiceService.pause(false);
+            eye(VoiceService.isAwake() ? LISTEN : IDLE);
+        }, 600);
     }
 
     SharedPreferences prefs() {
-        return getSharedPreferences("launchai", Context.MODE_PRIVATE);
+        return getSharedPreferences("launchai", MODE_PRIVATE);
     }
 
-    // ---------- Sesli komut (tek seferlik) ----------
-    void listenOnce() {
-        if (tts != null) tts.stop();
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            showPanel("Mikrofon izni yok. Launch AI uygulamasını açıp 'Sesli komut testi' düğmesine bas ve izin ver.");
+    void speak(String s) {
+        if (tts == null || !ttsReady) {
+            showPanel(s);
             return;
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            showPanel("Bu cihazda ses tanıma hizmeti bulunamadı.");
+        tts.speak(s, TextToSpeech.QUEUE_FLUSH, null, "u" + System.nanoTime());
+    }
+
+    void showCaption(String t) {
+        captionView.setText(t);
+        captionView.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideCaption);
+        handler.postDelayed(hideCaption, 5000);
+    }
+
+    // ---------- Komut yönlendirme ----------
+    void handleCommand(String raw) {
+        String t = raw.toLowerCase(new Locale("tr", "TR")).trim();
+        showCaption("Komut: " + raw);
+
+        if (t.matches("(sus|dur|sessiz ol|sus artık)")) {
+            if (tts != null) tts.stop();
+            hidePanel();
+            finishSpeech();
             return;
         }
-        if (rec != null) {
-            rec.destroy();
-            rec = null;
+        if (t.matches("(geri|geri git|geri dön)")) {
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            return;
         }
-        rec = SpeechRecognizer.createSpeechRecognizer(this);
-        rec.setRecognitionListener(new RecognitionListener() {
-            public void onReadyForSpeech(Bundle b) { showPanel("Dinliyorum..."); }
-            public void onBeginningOfSpeech() {}
-            public void onRmsChanged(float v) {}
-            public void onBufferReceived(byte[] b) {}
-            public void onEndOfSpeech() {}
-            public void onError(int e) { showPanel("Ses tanıma hatası: " + e + ". Tekrar 'AI: Sor' düğmesine bas."); }
-            public void onResults(Bundle b) {
-                ArrayList<String> a = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (a != null && !a.isEmpty()) analyze(a.get(0));
-                else showPanel("Komut algılanmadı.");
+        if (t.matches("(ana ekran|ana ekrana git|ana ekrana dön)")) {
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            return;
+        }
+        if (t.contains("launch") && (t.contains(" aç") || t.endsWith("aç") || t.contains("başlat") || t.contains("çalıştır"))) {
+            String[] parts = t.split("\\s+ve\\s+|\\s+sonra\\s+|,", 2);
+            if (openLaunch() && parts.length > 1 && parts[1].trim().length() > 2) {
+                final String rest = parts[1].trim();
+                speak("Launch açılıyor.");
+                handler.postDelayed(() -> handleCommand(rest), 9000);
             }
-            public void onPartialResults(Bundle b) {}
-            public void onEvent(int e, Bundle b) {}
-        });
-        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
-        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            return;
+        }
+        agent(raw);
+    }
+
+    boolean openLaunch() {
+        PackageManager pm = getPackageManager();
+        Intent q = new Intent(Intent.ACTION_MAIN);
+        q.addCategory(Intent.CATEGORY_LAUNCHER);
+        ResolveInfo best = null;
+        for (ResolveInfo a : pm.queryIntentActivities(q, 0)) {
+            String pkg = a.activityInfo.packageName;
+            if (pkg.equals(getPackageName())) continue;
+            String label = a.loadLabel(pm).toString().toLowerCase(Locale.ROOT);
+            boolean strong = label.contains("x-431") || label.contains("x431");
+            if (strong || pkg.startsWith("com.cnlaunch")) {
+                if (best == null || strong) best = a;
+            }
+        }
+        if (best == null) {
+            speak("Launch uygulamasını bulamadım.");
+            return false;
+        }
+        Intent launch = new Intent(Intent.ACTION_MAIN);
+        launch.addCategory(Intent.CATEGORY_LAUNCHER);
+        launch.setClassName(best.activityInfo.packageName, best.activityInfo.name);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
-            rec.startListening(i);
+            startActivity(launch);
+            return true;
         } catch (Exception e) {
-            showPanel("Ses tanıma başlatılamadı.");
+            speak("Launch açılamadı.");
+            return false;
         }
     }
 
-    // ---------- Ekranı oku + Claude'a sor ----------
-    void analyze(String question) {
+    // ---------- Ekranı oku, Claude'a sor, gerekirse dokun ----------
+    void agent(final String command) {
+        final String key = prefs().getString("key", "").replaceAll("\\s", "");
+        if (key.isEmpty()) {
+            eye(ERR);
+            speak("API anahtarı kayıtlı değil.");
+            return;
+        }
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) {
-            showPanel("Ekran okunamadı. Launch ekranı açıkken tekrar dene.");
+            eye(ERR);
+            speak("Ekranı okuyamıyorum.");
             return;
         }
         String pkg = String.valueOf(root.getPackageName());
         StringBuilder sb = new StringBuilder();
-        try {
-            walk(root, sb, 0);
-        } finally {
-            root.recycle();
-        }
-        String screen = sb.toString().trim();
-        if (screen.isEmpty()) {
-            showPanel("Bu ekrandan yazı okunamadı (uygulama: " + pkg + "). Launch ekranı yazıyı erişilebilirliğe açmıyor olabilir.");
+        final ArrayList<Item> items = new ArrayList<>();
+        walk(root, sb, 0);
+        collect(root, items, null, 0);
+        if (sb.length() == 0 && items.isEmpty()) {
+            eye(ERR);
+            showPanel("Bu ekrandan yazı okunamadı (uygulama: " + pkg + ").");
+            speak("Bu ekrandan yazı okuyamadım.");
             return;
         }
-        if (!pkg.startsWith("com.cnlaunch")) {
-            screen = "[Not: aktif uygulama Launch olmayabilir: " + pkg + "]\n" + screen;
+        StringBuilder list = new StringBuilder();
+        for (int i = 0; i < items.size(); i++) {
+            list.append(i + 1).append(". ").append(items.get(i).label).append('\n');
         }
-        askClaude(question, screen, pkg);
+        String user = "Komut: " + command + "\n\nAktif uygulama: " + pkg
+            + "\n\nTıklanabilir öğeler:\n" + list + "\nEkran metni:\n" + sb;
+        eye(THINK);
+        callClaude(key, SYS_AGENT, user, (text, error) -> {
+            if (error) {
+                eye(ERR);
+                showPanel(text);
+                speak(text.contains("kredi") ? "Claude kredisi bitmiş olabilir." : "Claude'a bağlanamadım.");
+                return;
+            }
+            String[] lines = text.split("\n", 2);
+            String first = lines[0].trim();
+            String rest = lines.length > 1 ? lines[1].trim() : "";
+            Matcher m = Pattern.compile("TIKLA\\s*(\\d+)", Pattern.CASE_INSENSITIVE).matcher(first);
+            if (m.find()) {
+                int idx = Integer.parseInt(m.group(1)) - 1;
+                if (idx < 0 || idx >= items.size()) {
+                    speak("Uygun bir düğme bulamadım.");
+                    return;
+                }
+                Item it = items.get(idx);
+                if (DANGER.matcher(it.label).find()) {
+                    showPanel("Güvenlik: '" + it.label + "' araca yazan ya da silen bir işlem olabilir, elle yap.");
+                    speak("Bu işlem riskli görünüyor, lütfen elle yap.");
+                    return;
+                }
+                it.node.refresh();
+                boolean ok = it.node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                showCaption("Dokunuldu: " + it.label);
+                speak(ok ? (rest.isEmpty() ? "Tamam." : rest) : "Dokunamadım, ekran değişmiş olabilir.");
+            } else if (first.toUpperCase(Locale.ROOT).startsWith("ONAY")) {
+                showPanel(rest.isEmpty() ? text : rest);
+                speak(rest.isEmpty() ? "Bu işlemi elle yapman gerekiyor." : rest);
+            } else {
+                String ans = first.toUpperCase(Locale.ROOT).startsWith("CEVAP") ? rest : text;
+                if (ans.isEmpty()) ans = text;
+                showPanel(ans);
+                speak(ans);
+            }
+        });
     }
 
-    void askClaude(final String question, final String screen, final String pkg) {
-        final String key = prefs().getString("key", "").replaceAll("\\s", "");
-        if (key.isEmpty()) {
-            showPanel("API anahtarı kayıtlı değil, yerel özet:\n\n" + localReport(screen));
-            return;
-        }
+    void callClaude(final String key, final String system, final String user, final Cb cb) {
         final String model = prefs().getString("model", "claude-sonnet-5-5");
-        showPanel("Claude'a soruluyor...");
         new Thread(() -> {
             String out;
+            boolean err = false;
             try {
                 JSONObject body = new JSONObject();
                 body.put("model", model);
-                body.put("max_tokens", 700);
-                body.put("system", SYSTEM_PROMPT);
+                body.put("max_tokens", 600);
+                body.put("system", system);
                 JSONArray msgs = new JSONArray();
                 JSONObject m = new JSONObject();
                 m.put("role", "user");
-                m.put("content", "Sesli komut: " + question + "\n\nLaunch ekranından okunan metin (uygulama: " + pkg + "):\n" + screen);
+                m.put("content", user);
                 msgs.put(m);
                 body.put("messages", msgs);
 
@@ -201,7 +356,9 @@ public class Reader extends AccessibilityService {
                 InputStream is = code < 400 ? c.getInputStream() : c.getErrorStream();
                 String resp = readAll(is);
                 if (code >= 400) {
-                    out = "Claude hatası " + code + ": " + (resp.length() > 300 ? resp.substring(0, 300) : resp);
+                    err = true;
+                    if (resp.contains("credit balance")) out = "Claude kredisi yetersiz. Plans & Billing'den kredi yükle.";
+                    else out = "Claude hatası " + code + ": " + (resp.length() > 300 ? resp.substring(0, 300) : resp);
                 } else {
                     JSONArray ca = new JSONObject(resp).getJSONArray("content");
                     StringBuilder t = new StringBuilder();
@@ -210,18 +367,18 @@ public class Reader extends AccessibilityService {
                         if ("text".equals(blk.optString("type"))) t.append(blk.optString("text"));
                     }
                     out = t.toString().trim().replaceAll("(?m)^\\s*[*-]\\s+", "- ").replaceAll("[*#`]", "");
-                    if (out.isEmpty()) out = "Claude boş cevap döndü.";
+                    if (out.isEmpty()) {
+                        out = "Claude boş cevap döndü.";
+                        err = true;
+                    }
                 }
             } catch (Exception e) {
+                err = true;
                 out = "Bağlantı hatası (" + e.getClass().getSimpleName() + "): " + e.getMessage();
             }
             final String result = out;
-            handler.post(() -> {
-                showPanel(result);
-                if (ttsReady && !result.startsWith("Claude hatası") && !result.startsWith("Bağlantı hatası")) {
-                    tts.speak(result, TextToSpeech.QUEUE_FLUSH, null, "answer");
-                }
-            });
+            final boolean isErr = err;
+            handler.post(() -> cb.done(result, isErr));
         }).start();
     }
 
@@ -233,15 +390,6 @@ public class Reader extends AccessibilityService {
         while ((line = r.readLine()) != null) sb.append(line).append('\n');
         r.close();
         return sb.toString();
-    }
-
-    String localReport(String data) {
-        Matcher m = Pattern.compile("\\b[PCBU][0-3][0-9A-F]{3}\\b", Pattern.CASE_INSENSITIVE).matcher(data);
-        Set<String> codes = new LinkedHashSet<>();
-        while (m.find()) codes.add(m.group().toUpperCase(Locale.ROOT));
-        String s = codes.isEmpty() ? "Arıza kodu tespit edilmedi; bu, arıza olmadığı anlamına gelmez."
-            : "Olası DTC kodları: " + codes + ". Araç ve ECU bilgisiyle doğrulayın.";
-        return s + "\n\nEkrandan okunan metin:\n" + data;
     }
 
     // ---------- Sonuç paneli ----------
@@ -258,7 +406,7 @@ public class Reader extends AccessibilityService {
             sv.addView(panelText);
             panel.addView(sv, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (int) (getResources().getDisplayMetrics().heightPixels * 0.4f)));
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.35f)));
             Button close = new Button(this);
             close.setText("Kapat");
             close.setOnClickListener(v -> hidePanel());
@@ -274,27 +422,50 @@ public class Reader extends AccessibilityService {
         }
         panel.setVisibility(View.VISIBLE);
         panelText.setText(text);
+        handler.removeCallbacks(hidePanelRun);
+        handler.postDelayed(hidePanelRun, 25000);
     }
 
     void hidePanel() {
-        if (tts != null) tts.stop();
         if (panel != null) panel.setVisibility(View.GONE);
     }
 
+    // ---------- Ekran ağacı ----------
     void walk(AccessibilityNodeInfo n, StringBuilder b, int depth) {
-        if (depth > 30 || b.length() > 8000 || n.isPassword()) return;
+        if (depth > 30 || b.length() > 6000 || n.isPassword()) return;
         CharSequence t = n.getText();
         if (t != null && t.length() > 0) b.append(t).append(" | ");
         else {
             CharSequence d = n.getContentDescription();
             if (d != null && d.length() > 0) b.append(d).append(" | ");
         }
-        for (int i = 0; i < n.getChildCount() && b.length() < 8000; i++) {
+        for (int i = 0; i < n.getChildCount() && b.length() < 6000; i++) {
             AccessibilityNodeInfo c = n.getChild(i);
-            if (c != null) {
-                walk(c, b, depth + 1);
-                c.recycle();
+            if (c != null) walk(c, b, depth + 1);
+        }
+    }
+
+    void collect(AccessibilityNodeInfo n, ArrayList<Item> out, AccessibilityNodeInfo clickAnc, int depth) {
+        if (depth > 30 || out.size() >= 80 || n.isPassword()) return;
+        AccessibilityNodeInfo anc = n.isClickable() ? n : clickAnc;
+        CharSequence t = n.getText();
+        if (t == null || t.length() == 0) t = n.getContentDescription();
+        if (t != null && t.length() > 0 && anc != null && n.isVisibleToUser()) {
+            String label = t.toString();
+            if (label.length() > 60) label = label.substring(0, 60);
+            boolean dup = false;
+            for (Item it : out) {
+                if (it.node.equals(anc)) {
+                    if (it.label.length() < 80) it.label = it.label + " / " + label;
+                    dup = true;
+                    break;
+                }
             }
+            if (!dup) out.add(new Item(anc, label));
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo c = n.getChild(i);
+            if (c != null) collect(c, out, anc, depth + 1);
         }
     }
 
@@ -303,10 +474,10 @@ public class Reader extends AccessibilityService {
 
     @Override
     public void onDestroy() {
-        if (rec != null) rec.destroy();
+        instance = null;
         if (tts != null) tts.shutdown();
         if (wm != null) {
-            if (bar != null) wm.removeView(bar);
+            if (eyeBox != null) wm.removeView(eyeBox);
             if (panel != null) wm.removeView(panel);
         }
         super.onDestroy();
