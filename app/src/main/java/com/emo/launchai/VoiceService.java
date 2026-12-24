@@ -53,7 +53,10 @@ public class VoiceService extends Service implements RecognitionListener {
     Model model;
     SpeechService speech;
     PowerManager.WakeLock wakeLock;
-    boolean started;
+    volatile boolean started;
+    volatile boolean destroyed;
+    Thread bootThread;
+    static final String REPAIR_MODEL = "repair_model";
     volatile long awakeUntil;
     final Handler hh = new Handler(Looper.getMainLooper());
     final Runnable chk = new Runnable() {
@@ -102,10 +105,24 @@ public class VoiceService extends Service implements RecognitionListener {
     @Override
     public int onStartCommand(Intent i, int flags, int startId) {
         instance = this;
-        startFg("Cudi hazırlanıyor...");
+        boolean repair = i != null && i.getBooleanExtra(REPAIR_MODEL, false);
+        if (repair && started && speech == null) {
+            Reader.caption("Ses modeli zaten hazırlanıyor. Lütfen bekle.");
+            return START_STICKY;
+        }
+        if (repair && speech != null) {
+            cleanupAudio();
+            started = false;
+        }
         if (!started) {
+            startFg("Cudi hazırlanıyor...");
             started = true;
-            new Thread(this::boot).start();
+            paused = false;
+            destroyed = false;
+            bootThread = new Thread(() -> boot(repair), "cudi-model");
+            bootThread.start();
+        } else {
+            startFg(speech == null ? "Ses modeli hazırlanıyor..." : "Cudi dinliyor");
         }
         hh.removeCallbacks(chk);
         hh.postDelayed(chk, 45000);
@@ -130,94 +147,151 @@ public class VoiceService extends Service implements RecognitionListener {
         }
     }
 
-    void boot() {
+    private void report(String text) {
+        if (destroyed || instance != this) return;
+        getSharedPreferences("launchai", MODE_PRIVATE).edit().putString("voice_status", text).apply();
+        Reader.caption(text);
+        hh.post(() -> {
+            if (!destroyed && instance == this) startFg(text);
+        });
+    }
+
+    private void ensureRunning() throws IOException {
+        if (destroyed || instance != this || Thread.currentThread().isInterrupted())
+            throw new IOException("Ses modeli işlemi durduruldu.");
+    }
+
+    void boot(boolean repair) {
+        Model opened = null;
+        String phase = "ses modeli";
         try {
-            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cudi:voice");
-            wakeLock.acquire();
+            synchronized (this) {
+                ensureRunning();
+                if (wakeLock == null || !wakeLock.isHeld()) {
+                    PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cudi:voice");
+                    wakeLock.setReferenceCounted(false);
+                    wakeLock.acquire();
+                }
+            }
 
             File dir = new File(getFilesDir(), "vosk");
-            dir.mkdirs();
+            if (!dir.exists() && !dir.mkdirs()) throw new IOException("Model klasörü oluşturulamadı.");
             File md = new File(dir, MODEL_NAME);
-            if (!new File(md, "am").isDirectory()) {
-                Reader.eye(Reader.LOAD);
-                download(dir);
-            }
             Reader.eye(Reader.LOAD);
-            Reader.caption("Ses modeli yükleniyor...");
-            model = new Model(md.getAbsolutePath());
-            Recognizer r = new Recognizer(model, 16000.0f);
-            speech = new SpeechService(r, 16000.0f);
-            speech.startListening(this);
+            report("Türkçe ses modeli kontrol ediliyor...");
+            if (!repair && VoiceModelStore.looksComplete(md)) {
+                try {
+                    opened = new Model(md.getAbsolutePath());
+                } catch (Exception cachedError) {
+                    report("Önceki ses modeli açılamadı. Yeniden indiriliyor...");
+                }
+            }
+            if (opened == null) {
+                ensureRunning();
+                phase = "model indirme / onarım";
+                if (dir.getUsableSpace() > 0 && dir.getUsableSpace() < 150L * 1024 * 1024)
+                    throw new IOException("Ses modelini onarmak için en az 150 MB boş alan gerekli.");
+                download(dir);
+                ensureRunning();
+                phase = "yeni model yükleme";
+                report("Türkçe ses modeli yükleniyor...");
+                opened = new Model(md.getAbsolutePath());
+            }
+
+            phase = "mikrofon";
+            synchronized (this) {
+                ensureRunning();
+                model = opened;
+                opened = null;
+                Recognizer r = new Recognizer(model, 16000.0f);
+                speech = new SpeechService(r, 16000.0f);
+                if (!speech.startListening(this)) throw new IOException("Mikrofon dinlemesi başlatılamadı.");
+            }
             Reader.eye(Reader.IDLE);
-            Reader.caption("Asistan dinlemede. \"Hey Asistan\" de.");
-            startFg("Cudi dinliyor");
-        } catch (Exception e) {
+            report("Asistan hazır. Hey Asistan de.");
+        } catch (Exception | LinkageError e) {
+            if (opened != null) opened.close();
+            cleanupAudio();
             started = false;
-            Reader.eye(Reader.ERR);
-            Reader.caption("Ses hatası: " + e.getMessage());
+            if (!destroyed && instance == this) {
+                Reader.eye(Reader.ERR);
+                String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                report("Ses hatası (" + phase + "): " + detail +
+                    ". Wi-Fi'ye bağlanıp Ses modelini onar seçeneğini dene.");
+            }
         }
     }
 
     void download(File dir) throws Exception {
-        File zip = new File(dir, "model.zip");
-        HttpURLConnection c = (HttpURLConnection) new URL(MODEL_URL).openConnection();
-        c.setConnectTimeout(20000);
-        c.setReadTimeout(60000);
-        c.setInstanceFollowRedirects(true);
-        long total = c.getContentLengthLong();
-        byte[] buf = new byte[65536];
-        int n;
-        long got = 0;
-        int last = -1;
-        InputStream in = c.getInputStream();
-        FileOutputStream out = new FileOutputStream(zip);
-        while ((n = in.read(buf)) > 0) {
-            out.write(buf, 0, n);
-            got += n;
-            if (total > 0) {
-                int pct = (int) (got * 100 / total);
-                if (pct != last && pct % 5 == 0) {
-                    last = pct;
-                    Reader.caption("Türkçe ses modeli indiriliyor %" + pct);
+        File zip = File.createTempFile("cudi-model-", ".part", dir);
+        File tmp = File.createTempFile("cudi-extract-", ".tmp", dir);
+        if (!tmp.delete() || !tmp.mkdirs()) {
+            zip.delete();
+            throw new IOException("Geçici model klasörü oluşturulamadı.");
+        }
+        HttpURLConnection c = null;
+        try {
+            report("Türkçe ses modeli indiriliyor...");
+            c = (HttpURLConnection) new URL(MODEL_URL).openConnection();
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(60000);
+            c.setInstanceFollowRedirects(true);
+            if (c.getResponseCode() != HttpURLConnection.HTTP_OK)
+                throw new IOException("Model indirme HTTP " + c.getResponseCode());
+            long total = c.getContentLengthLong();
+            byte[] buf = new byte[65536];
+            long got = 0;
+            int last = -1;
+            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(zip)) {
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    ensureRunning();
+                    if (n == 0) continue;
+                    got += n;
+                    if (got > 100L * 1024 * 1024) throw new IOException("Model dosyası beklenenden büyük.");
+                    out.write(buf, 0, n);
+                    if (total > 0) {
+                        int pct = (int) (got * 100 / total);
+                        if (pct / 10 != last) {
+                            last = pct / 10;
+                            report("Türkçe ses modeli indiriliyor %" + Math.min(pct, 100));
+                        }
+                    }
                 }
             }
-        }
-        out.close();
-        in.close();
+            if (got == 0 || (total > 0 && got != total))
+                throw new IOException("Model indirmesi yarıda kaldı.");
+            ensureRunning();
+            report("Model arşivi doğrulanıyor ve açılıyor...");
+            VoiceModelStore.extract(zip, tmp, this::ensureRunning);
 
-        Reader.caption("Ses modeli açılıyor...");
-        File tmp = new File(dir, "tmp");
-        deleteRec(tmp);
-        tmp.mkdirs();
-        String base = tmp.getCanonicalPath() + File.separator;
-        ZipInputStream zi = new ZipInputStream(new BufferedInputStream(new FileInputStream(zip)));
-        ZipEntry e;
-        while ((e = zi.getNextEntry()) != null) {
-            File f = new File(tmp, e.getName());
-            if (!f.getCanonicalPath().startsWith(base)) throw new IOException("Geçersiz zip");
-            if (e.isDirectory()) {
-                f.mkdirs();
-                continue;
+            File extracted = new File(tmp, MODEL_NAME);
+            if (!VoiceModelStore.looksComplete(extracted))
+                throw new IOException("İndirilen model eksik veya geçersiz.");
+            synchronized (this) {
+                ensureRunning();
+                VoiceModelStore.install(extracted, new File(dir, MODEL_NAME));
             }
-            f.getParentFile().mkdirs();
-            FileOutputStream fo = new FileOutputStream(f);
-            while ((n = zi.read(buf)) > 0) fo.write(buf, 0, n);
-            fo.close();
+        } finally {
+            if (c != null) c.disconnect();
+            zip.delete();
+            VoiceModelStore.deleteTree(tmp);
         }
-        zi.close();
-        zip.delete();
-        File extracted = new File(tmp, MODEL_NAME);
-        if (!extracted.isDirectory()) throw new IOException("Model klasörü bulunamadı");
-        if (!extracted.renameTo(new File(dir, MODEL_NAME))) throw new IOException("Model taşınamadı");
-        deleteRec(tmp);
     }
 
-    static void deleteRec(File f) {
-        if (!f.exists()) return;
-        File[] kids = f.listFiles();
-        if (kids != null) for (File k : kids) deleteRec(k);
-        f.delete();
+    private synchronized void cleanupAudio() {
+        if (speech != null) {
+            try { speech.stop(); } catch (Exception ignored) {}
+            try { speech.shutdown(); } catch (Exception ignored) {}
+            speech = null;
+        }
+        if (model != null) {
+            try { model.close(); } catch (Exception ignored) {}
+            model = null;
+        }
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        wakeLock = null;
     }
 
     static String norm(String s) {
@@ -275,7 +349,8 @@ public class VoiceService extends Service implements RecognitionListener {
     @Override
     public void onError(Exception e) {
         Reader.eye(Reader.ERR);
-        Reader.caption("Mikrofon hatası: " + e.getMessage());
+        report("Mikrofon hatası: " + e.getMessage() + ". Mikrofon iznini kontrol edip asistanı yeniden başlat.");
+        hh.post(() -> { if (!destroyed && instance == this) { cleanupAudio(); started = false; } });
     }
 
     @Override
@@ -284,15 +359,13 @@ public class VoiceService extends Service implements RecognitionListener {
 
     @Override
     public void onDestroy() {
-        instance = null;
+        destroyed = true;
+        if (instance == this) instance = null;
         hh.removeCallbacks(chk);
         hh.removeCallbacks(expire);
-        if (speech != null) {
-            speech.stop();
-            speech.shutdown();
-        }
-        if (model != null) model.close();
-        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        if (bootThread != null) bootThread.interrupt();
+        cleanupAudio();
+        awakeUntil = 0;
         Reader.eye(Reader.IDLE);
         super.onDestroy();
     }
