@@ -48,7 +48,7 @@ public class VoiceService extends Service implements RecognitionListener {
     static void localSpeaking(boolean active){VoiceService s=instance;if(s!=null&&s.realtime!=null)s.realtime.localSpeech(active);}
     private void closeLive(){LiveVoice r=realtime;realtime=null;if(r!=null)r.close();}
     private void tryLive(String initial){
-        if(!Providers.canUseCloud(this)||wakeOnly()||realtimeTried||!getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("realtime_enabled",false))return;
+        if(!Providers.canUseCloud(this)||wakeOnly()||realtimeTried||!getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("realtime_enabled",true))return;
         String provider=Providers.selected(this);
         if(!provider.equals(ProviderStatus.GEMINI)&&!provider.equals(ProviderStatus.OPENAI))return;
         String key;
@@ -216,7 +216,7 @@ public class VoiceService extends Service implements RecognitionListener {
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("Model klasörü oluşturulamadı.");
             File md = new File(dir, MODEL_NAME);
             Reader.eye(Reader.LOAD);
-            report("v1.2.1 — APK içindeki 13 Türkçe model dosyası kontrol ediliyor...");
+            report("v1.2.2 — APK içindeki 13 Türkçe model dosyası kontrol ediliyor...");
             java.util.List<VoiceModelStore.Entry> entries = VoiceModelStore.manifest(path -> getAssets().open(path));
             if (!repair && VoiceModelStore.verified(md, entries, this::ensureRunning)) {
                 try {
@@ -249,7 +249,7 @@ public class VoiceService extends Service implements RecognitionListener {
                 if (!speech.startListening(this)) throw new IOException("Mikrofon dinlemesi başlatılamadı.");
             }
             Reader.eye(Reader.IDLE);
-            report("v1.2.1 — Vosk Türkçe hazır. Hey Asistan de. Yankı engelleme: "+(speech.echoCancellation?"açık":"yazılım filtresi"));
+            report("v1.2.2 — Vosk Türkçe hazır. Hey Asistan de. Yankı engelleme: "+(speech.echoCancellation?"açık":"yazılım filtresi"));
             // Remove only the previous model after the new recognizer is running.
             VoiceModelStore.deleteTree(new File(dir, "vosk-model-small-tr-0.3"));
         } catch (Exception | LinkageError e) {
@@ -259,7 +259,7 @@ public class VoiceService extends Service implements RecognitionListener {
             if (!destroyed && instance == this) {
                 Reader.eye(Reader.ERR);
                 String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                report("v1.2.1 ses hatası (" + phase + "): " + detail +
+                report("v1.2.2 ses hatası (" + phase + "): " + detail +
                     ". Ses modelini onar seçeneğini dene.");
             }
         }
