@@ -44,6 +44,10 @@ jobs:
           javac -d "$RUNNER_TEMP/offline-tests" app/src/main/java/com/emo/launchai/VoiceCommands.java app/src/main/java/com/emo/launchai/FaultSession.java app/src/main/java/com/emo/launchai/OfflineHelp.java tools/OfflineHelpTest.java
           java -cp "$RUNNER_TEMP/offline-tests" com.emo.launchai.OfflineHelpTest
           ! grep -q 'wm.addView(eyeBox' app/src/main/java/com/emo/launchai/Reader.java
+      - name: Manuel ariza kodu dokunma testleri
+        run: |
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/tap-tests" app/src/main/java/com/emo/launchai/VoiceCommands.java app/src/main/java/com/emo/launchai/FaultSession.java app/src/main/java/com/emo/launchai/FaultTap.java app/src/main/java/com/emo/launchai/OfflineHelp.java tools/FaultTapTest.java
+          java -cp "$RUNNER_TEMP/tap-tests" com.emo.launchai.FaultTapTest
       - name: Sohbet ve hata listesi testleri
         run: |
           javac -d "$RUNNER_TEMP/conversation-tests" app/src/main/java/com/emo/launchai/VoiceCommands.java app/src/main/java/com/emo/launchai/FaultSession.java app/src/main/java/com/emo/launchai/SpeechTurn.java tools/ConversationTest.java

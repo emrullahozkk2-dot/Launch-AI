@@ -1,4 +1,11 @@
-# Launch AI / Cudi v1.2.0
+# Launch AI / Cudi v1.2.3
+
+## v1.2.3 — Manuel arıza koduna dokunarak teşhis
+
+Launch X431'de manuel tarama yap ve istediğin arıza satırına dokun. Cudi ekran okuyucusu etkinse **Arıza koduna dokununca otomatik sesli teşhis** varsayılan olarak açıktır; uyandırma kelimesi gerekmez. Liste kendiliğinden seslendirilmez, eski “hata kodlarını oku” sesli komutu korunur. Seçilen kod, ekrandaki anlamı ve varsa görünür araç/model/motor bilgisi seçili API'ye gönderilir (VIN gizlenir); API başarısız olursa yerel teşhis kılavuzu konuşur. Dokunma analizi Launch ekranını kapatmaz; son yanıt Cudi ayarlarında okunabilir.
+- Android 10'da erişilebilir metin sunmayan ekranlar için ekran paylaşımı iznini aç. Yerel OCR yalnızca önceki arıza listesinden tek bir kodun ayrıntı ekranına geçişi belirleyebiliyorsa analiz yapar. Launch hiçbir seçimi veya ayrıntı ekranını erişilebilir kılmıyorsa hangi satıra dokunulduğu güvenilir biçimde belirlenemez.
+- P/B/C/U türü kodların yanı sıra açık arıza listesinde açıklamalı beş haneli üretici kodları tanınır. Belirsiz seçimde tahmin yapılmaz. Otomatik kod silme/programlama yoktur.
+- Ayrıntılı çevrimiçi analiz mevcut Gemini/API anahtarını kullanır. Anahtarsız yerel açıklama sınırlı bir referanstır; Türkçe çevrimdışı cihaz sesi kurulu olmalıdır.
 
 ## Android 10 sesli ekran kontrolü düzeltmesi
 

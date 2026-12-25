@@ -12,9 +12,11 @@ final class FaultSession {
         String line(){return code+(label.isEmpty()?"":" — "+label);}
         String family(){
             String f=VoiceCommands.fold(label);
+            if(f.matches(".*\\b(yag basinc\\w*|oil pressure|pressione olio|oldruck)\\b.*"))return "Yağ basıncı";
+            if(code.matches("U[0-3].*|P068A.*")||f.matches(".*\\b(terminal 30|besleme voltaji|besleme gerilimi|supply voltage|power supply|alimentazione|versorgungsspannung|communication|iletisim|comunicazione)\\b.*"))return "Elektrik/iletişim";
             if(code.matches("P04(?:0[0-9A-F]|8[7-9]|9[0-9A-F]).*")||f.matches(".*\\b(egr|egzoz gaz|exhaust gas recirculation|ricircolo)\\b.*"))return "EGR";
             if(code.matches("P(?:200[23]|242F|244[AB]|245[2-6]|246[3C]).*")||f.matches(".*\\b(dpf|partikul|particulate|fap)\\b.*"))return "DPF";
-            if(code.matches("P02(?:3[4-9A-F]|99).*")||f.matches(".*\\b(turbo|boost|basinc)\\b.*"))return "Turbo";
+            if(code.matches("P02(?:3[4-9A-F]|99).*")||f.matches(".*\\b(turbo|boost|sarj basinci)\\b.*"))return "Turbo";
             if(code.matches("P02(?:0[0-9A-F]|1[0-3]).*")||f.matches(".*\\b(enjektor|injector|enjeksiyon|iniettore)\\b.*"))return "Enjektör";
             if(f.matches(".*\\b(abs|wheel speed|tekerlek hiz)\\b.*"))return "ABS";
             return "Genel";
