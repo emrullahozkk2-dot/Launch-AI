@@ -105,6 +105,7 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
       - name: Yayinla (latest)
         if: env.LAUNCH_AI_KEYSTORE != '' && github.ref == 'refs/heads/main'
+        timeout-minutes: 12
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -115,21 +116,29 @@ jobs:
           cp app/build/outputs/apk/debug/*.apk launch-ai.apk
           HASH=$(sha256sum launch-ai.apk | cut -d " " -f 1)
           NOTES=$(printf "versionCode=%s\nsha256=%s" "$VC" "$HASH")
+          upload_apk() {
+            local release_tag="$1"
+            for attempt in 1 2 3; do
+              if timeout --kill-after=10s 90s gh release upload "$release_tag" launch-ai.apk --clobber; then
+                return 0
+              fi
+              echo "APK upload incomplete for $release_tag; retry $attempt/3"
+            done
+            return 1
+          }
           # Publish the version-specific release first. It remains available independently.
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" launch-ai.apk --clobber
-            gh release edit "$TAG" --title "Launch AI $VN" --notes "$NOTES" --latest
-          else
-            gh release create "$TAG" launch-ai.apk --title "Launch AI $VN" --notes "$NOTES" --target "$GITHUB_SHA" --latest
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --title "Launch AI $VN" --notes "$NOTES" --target "$GITHUB_SHA"
           fi
+          upload_apk "$TAG"
+          gh release edit "$TAG" --draft=false --title "Launch AI $VN" --notes "$NOTES" --latest
           # Preserve the old tag/release endpoint for already installed versions.
-          if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest launch-ai.apk --clobber
-            gh release edit latest --title "Launch AI $VN (uyumluluk)" --notes "$NOTES" --latest=false
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
-          else
-            gh release create latest launch-ai.apk --title "Launch AI $VN (uyumluluk)" --notes "$NOTES" --target "$GITHUB_SHA" --latest=false
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest --draft --title "Launch AI $VN (uyumluluk)" --notes "$NOTES" --target "$GITHUB_SHA"
           fi
+          upload_apk latest
+          gh release edit latest --draft=false --title "Launch AI $VN (uyumluluk)" --notes "$NOTES" --latest=false
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
 
 
 
