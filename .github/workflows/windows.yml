@@ -25,9 +25,9 @@ jobs:
         shell: pwsh
         run: |
           Invoke-WebRequest 'https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip' -OutFile model.zip
-          Expand-Archive model.zip -DestinationPath unpack
-          Move-Item unpack/vosk-model-small-tr-0.3 desktop/model
-          if (!(Test-Path desktop/model/am/final.mdl)) { throw "Model missing" }
+          python tools/prepare_vosk.py model.zip
+          Move-Item app/src/main/assets/vosk/model-tr desktop/model
+          if (!(Test-Path desktop/model/final.mdl)) { throw "Model missing" }
       - name: Build Windows executable
         shell: pwsh
         run: |
