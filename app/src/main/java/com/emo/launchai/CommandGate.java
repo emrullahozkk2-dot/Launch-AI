@@ -2,6 +2,7 @@ package com.emo.launchai;
 
 /** Deduplicate one spoken instruction observed by Vosk, cloud transcription and tool calls. */
 final class CommandGate {
+    static boolean deviceIntent(String raw){String rest=VoiceCommands.afterWake(raw);return !identity(rest==null?raw:rest).isEmpty();}
     private String previous="",source="";private long time=-10000;
     static String identity(String command){
         String action=VoiceCommands.localAction(command);

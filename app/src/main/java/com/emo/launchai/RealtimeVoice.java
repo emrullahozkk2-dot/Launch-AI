@@ -13,6 +13,7 @@ final class RealtimeVoice implements LiveVoice {
     interface Listener {
         void ready(); void failed(String reason); void state(int state); void heard(String text);
         String tool(String action,String question); void answer(String text); default void silentAnswer(String text){answer(text);} default void completedSpeech(String text){} void sleep();
+        default boolean deviceCommand(String text){completedSpeech(text);return false;}
     }
     private final Listener listener;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -85,7 +86,7 @@ final class RealtimeVoice implements LiveVoice {
         JSONObject format=obj("type","audio/pcm","rate",24000);
         JSONObject input=obj("format",format,"noise_reduction",obj("type","near_field"),
             "transcription",obj("model","gpt-4o-mini-transcribe","language","tr","prompt","Cudi, Launch X431, EGR, DPF, ABS, ECU, yerel tanılama"),
-            "turn_detection",obj("type","server_vad","threshold",0.55,"prefix_padding_ms",300,"silence_duration_ms",450,"create_response",true,"interrupt_response",true));
+            "turn_detection",obj("type","server_vad","threshold",0.55,"prefix_padding_ms",300,"silence_duration_ms",450,"create_response",false,"interrupt_response",true));
         JSONObject output=compatibility?obj("format",format):obj("format",format,"voice","marin");
         if(compatibility){input=obj("format",format,"turn_detection",obj("type","server_vad","silence_duration_ms",500,"create_response",true,"interrupt_response",true));}
         JSONObject tool=obj("type","function","name","launch_screen","description","Kullanıcının açık isteğine göre Launch ekranını oku, seçilen hata şemasını göster veya güvenli navigasyon yap.",
@@ -126,7 +127,7 @@ final class RealtimeVoice implements LiveVoice {
                 queue.offer(new Chunk(chunk,generation.get()));
                 playing=true;state(Reader.SPEAK);break;
             case "conversation.item.input_audio_transcription.completed":
-                String heard=e.optString("transcript");main.post(()->{if(!closed&&!muted){listener.heard(heard);listener.completedSpeech(heard);}});break;
+                String heard=e.optString("transcript");main.post(()->{if(!closed&&!muted){listener.heard(heard);boolean local=listener.deviceCommand(heard);if(!local&&!closed&&!muted)send(obj("type","response.create"));}});break;
             case "response.output_audio_transcript.done":
                 String answer=e.optString("transcript");if(!dropAudio&&!answer.isEmpty())main.post(()->{if(!closed)listener.answer(answer);});break;
             case "response.function_call_arguments.done":

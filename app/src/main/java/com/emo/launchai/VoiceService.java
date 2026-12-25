@@ -69,6 +69,7 @@ public class VoiceService extends Service implements RecognitionListener {
                 public void state(int state){if(current()&&!Reader.isTalking())Reader.eye(state);}
                 public void heard(String text){if(current()){activate();Reader.caption("Duydum: "+text);}}
                 public void completedSpeech(String text){if(current())handle(text,true);}
+                public boolean deviceCommand(String text){if(!current())return true;boolean local=CommandGate.deviceIntent(text);if(local)handle(text,true);return local;}
                 public String tool(String action,String question){Reader r=Reader.instance;return current()&&r!=null?r.liveTool(action,question):"Ekran okuyucu bağlı değil.";}
                 public void answer(String text){if(current()){activate();Reader r=Reader.instance;if(r!=null)r.liveAnswer(text);}}
                 public void silentAnswer(String text){if(current()){activate();Reader.say(text);}}

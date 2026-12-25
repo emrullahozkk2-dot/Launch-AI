@@ -24,6 +24,8 @@ public class NavigationTest {
         check(NavigationPolicy.steps("Launch aç ve yerel tanılamaya gir ve BMW seç").length==3,"ordered chain");
         check(NavigationPolicy.steps("hata kodlarını oku ve yorumla").length==1,"analysis is not a click chain");
         CommandGate gate=new CommandGate();
+        check(CommandGate.deviceIntent("Hey Cudi yerel tanılamaya gir"),"OpenAI local-first routing");
+        check(!CommandGate.deviceIntent("Bugün nasılsın"),"normal questions still reach live voice");
         check(gate.accept("yerel tanılamaya gir","tool",10000),"tool actually starts action");
         check(!gate.accept("yerel tanılamayı aç","cloud",10500),"cloud duplicate");
         check(!gate.accept("yerel tanılamaya gir","vosk",11000),"Vosk duplicate");
