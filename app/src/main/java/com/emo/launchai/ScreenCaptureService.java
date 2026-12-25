@@ -16,7 +16,7 @@ public final class ScreenCaptureService extends Service {
     static volatile ScreenCaptureService instance;
     private MediaProjection projection;private VirtualDisplay display;private ImageReader images;
     private HandlerThread thread;private Handler worker;private final Handler main=new Handler(Looper.getMainLooper());
-    private Callback pending;private int width,height;private boolean closing;
+    private Callback pending;private Image latest;private int width,height;private boolean closing;
     @Override public IBinder onBind(Intent intent){return null;}
     @Override public int onStartCommand(Intent intent,int flags,int id){
         if(intent==null||"stop".equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
@@ -32,16 +32,10 @@ public final class ScreenCaptureService extends Service {
             projection=((MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE)).getMediaProjection(Activity.RESULT_OK,token);
             projection.registerCallback(new MediaProjection.Callback(){@Override public void onStop(){main.post(()->stopSelf());}},main);
             DisplayMetrics metrics=metrics();width=metrics.widthPixels;height=metrics.heightPixels;
-            images=ImageReader.newInstance(width,height,PixelFormat.RGBA_8888,2);
+            images=ImageReader.newInstance(width,height,PixelFormat.RGBA_8888,3);
             images.setOnImageAvailableListener(reader->{
-                try(Image image=reader.acquireLatestImage()){
-                    if(image==null||pending==null)return;Callback callback=pending;
-                    DisplayMetrics current=metrics();
-                    if(current.widthPixels!=width||current.heightPixels!=height){pending=null;main.post(()->callback.done(null,"Ekran yönü değişti. Ekran izleme iznini yeniden başlat."));return;}
-                    Image.Plane plane=image.getPlanes()[0];int stride=plane.getPixelStride(),padding=plane.getRowStride()-stride*width;
-                    Bitmap padded=Bitmap.createBitmap(width+padding/stride,height,Bitmap.Config.ARGB_8888);padded.copyPixelsFromBuffer(plane.getBuffer());
-                    Bitmap bitmap=Bitmap.createBitmap(padded,0,0,width,height);if(bitmap!=padded)padded.recycle();pending=null;main.post(()->callback.done(bitmap,null));
-                }catch(Exception e){Callback callback=pending;pending=null;if(callback!=null)main.post(()->callback.done(null,"Ekran görüntüsü okunamadı."));}
+                try{Image image=reader.acquireLatestImage();if(image==null)return;if(latest!=null)latest.close();latest=image;deliver();}
+                catch(Exception e){failPending("Ekran görüntüsü okunamadı.");}
             },worker);
             display=projection.createVirtualDisplay("Cudi local OCR",width,height,metrics.densityDpi,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,images.getSurface(),null,worker);
             instance=this;Providers.prefs(this).edit().putString("screen_capture_status","Android ekran paylaşımı açık; görüntüler yerelde işlenir.").apply();
@@ -50,16 +44,30 @@ public final class ScreenCaptureService extends Service {
         return START_NOT_STICKY;
     }
     private DisplayMetrics metrics(){DisplayMetrics m=new DisplayMetrics();((WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(m);return m;}
+    private void failPending(String error){Callback callback=pending;pending=null;if(callback!=null)main.post(()->callback.done(null,error));}
+    private void deliver(){
+        if(latest==null||pending==null)return;
+        DisplayMetrics current=metrics();
+        if(current.widthPixels!=width||current.heightPixels!=height){failPending("Ekran yönü değişti. Ekran izleme iznini yeniden başlat.");return;}
+        try{
+            Image.Plane plane=latest.getPlanes()[0];int stride=plane.getPixelStride(),padding=plane.getRowStride()-stride*width;
+            Bitmap padded=Bitmap.createBitmap(width+padding/stride,height,Bitmap.Config.ARGB_8888);java.nio.ByteBuffer pixels=plane.getBuffer().duplicate();pixels.rewind();padded.copyPixelsFromBuffer(pixels);
+            Bitmap bitmap=Bitmap.createBitmap(padded,0,0,width,height);if(bitmap!=padded)padded.recycle();Callback callback=pending;pending=null;main.post(()->callback.done(bitmap,null));
+        }catch(Exception e){failPending("Ekran görüntüsü çözülemedi.");}
+    }
     void capture(Callback callback){
         if(worker==null||closing){callback.done(null,"Ekran paylaşımı kapalı.");return;}
         worker.post(()->{
             if(pending!=null){main.post(()->callback.done(null,"Önceki ekran görüntüsü bekleniyor."));return;}
-            pending=callback;worker.postDelayed(()->{if(pending==callback){pending=null;main.post(()->callback.done(null,"Ekran görüntüsü zaman aşımına uğradı."));}},2500);
+            pending=callback;
+            // A static screen may not produce another frame. Retain the newest Image (no bitmap copies while idle).
+            worker.postDelayed(()->{if(pending==callback)deliver();},120);
+            worker.postDelayed(()->{if(pending==callback)failPending("Ekran görüntüsü zaman aşımına uğradı.");},2500);
         });
     }
     @Override public void onDestroy(){
         closing=true;instance=null;
-        if(worker!=null){worker.post(()->{Callback callback=pending;pending=null;if(callback!=null)main.post(()->callback.done(null,"Ekran paylaşımı durduruldu."));if(display!=null)display.release();if(images!=null)images.close();if(projection!=null)projection.stop();thread.quitSafely();});}
+        if(worker!=null){worker.post(()->{failPending("Ekran paylaşımı durduruldu.");if(display!=null)display.release();if(latest!=null)latest.close();if(images!=null)images.close();if(projection!=null)projection.stop();thread.quitSafely();});}
         Providers.prefs(this).edit().putString("screen_capture_status","Ekran paylaşımı kapalı.").apply();super.onDestroy();
     }
 }
