@@ -1,5 +1,8 @@
 """Cudi for personal Windows PCs. No arbitrary shell execution or vehicle writes."""
 from array import array
+import sys
+# Align pywinauto/comtypes with PyInstaller's PythonWin initialization.
+sys.coinit_flags=2
 import pythoncom
 import base64, ctypes, io, json, math, os, queue, re, subprocess, sys, tempfile, threading, time, wave
 from pathlib import Path
