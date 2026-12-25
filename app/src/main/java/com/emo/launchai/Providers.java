@@ -19,6 +19,15 @@ final class Providers {
     static JSONObject obj(Object... kv){JSONObject o=new JSONObject();try{for(int i=0;i<kv.length;i+=2)o.put((String)kv[i],kv[i+1]);}catch(JSONException e){throw new IllegalArgumentException(e);}return o;}
     static OpenAIClient.Result error(String s){return new OpenAIClient.Result(s,true);}
     static OpenAIClient.Result request(String p,String key,String system,String user,String image){
+        OpenAIClient.Result first=requestOnce(p,key,system,user,image,ProviderStatus.FLASH_MODEL);
+        if(ProviderStatus.GEMINI.equals(p)&&first.error&&ProviderStatus.fallbackEligible(first.httpStatus)){
+            OpenAIClient.Result second=requestOnce(p,key,system,user,image,ProviderStatus.FLASH_FALLBACK);
+            if(!second.error)return second;
+            return new OpenAIClient.Result(first.text+" Yedek model: "+second.text,true,second.httpStatus);
+        }
+        return first;
+    }
+    private static OpenAIClient.Result requestOnce(String p,String key,String system,String user,String image,String geminiModel){
         if(!ProviderStatus.validKey(p,key))return error(ProviderStatus.label(p)+" API anahtarını ayarlardan kaydet.");
         boolean gem=ProviderStatus.GEMINI.equals(p);
         if(!gem&&image!=null)return error("Groq bu uygulamada fotoğraf analizi desteklemez. Gemini veya OpenAI seç.");
@@ -34,12 +43,12 @@ final class Providers {
             }else{
                 body=obj("model",ProviderStatus.GROQ_MODEL,"messages",new JSONArray().put(obj("role","system","content",system)).put(obj("role","user","content",user)),"max_completion_tokens",2500,"reasoning_effort","low");
             }
-            c=(HttpURLConnection)new URL(gem?"https://generativelanguage.googleapis.com/v1beta/models/"+ProviderStatus.FLASH_MODEL+":generateContent":"https://api.groq.com/openai/v1/chat/completions").openConnection();
+            c=(HttpURLConnection)new URL(gem?"https://generativelanguage.googleapis.com/v1beta/models/"+geminiModel+":generateContent":"https://api.groq.com/openai/v1/chat/completions").openConnection();
             c.setInstanceFollowRedirects(false);c.setRequestMethod("POST");c.setDoOutput(true);c.setConnectTimeout(15000);c.setReadTimeout(60000);
             c.setRequestProperty("Content-Type","application/json");
             c.setRequestProperty(gem?"x-goog-api-key":"Authorization",gem?key:"Bearer "+key);
             try(OutputStream out=c.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}
-            int status=c.getResponseCode();if(status<200||status>=300)return error(ProviderStatus.error(p,status,googleReason(c)));
+            int status=c.getResponseCode();if(status<200||status>=300)return new OpenAIClient.Result(ProviderStatus.error(p,status,googleReason(c))+(gem?" Model: "+geminiModel+".":""),true,status);
             StringBuilder sb=new StringBuilder();try(java.io.Reader in=new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8)){
                 char[] b=new char[4096];int n;while((n=in.read(b))!=-1){if(sb.length()+n>1000000)throw new IOException();sb.append(b,0,n);}
             }
@@ -57,7 +66,10 @@ final class Providers {
                 if(choices!=null&&choices.length()>0){JSONObject m=choices.getJSONObject(0).optJSONObject("message");if(m!=null)answer=m.optString("content","");}
             }
             return answer.trim().isEmpty()||answer.equals("null")?error(ProviderStatus.label(p)+": Boş veya engellenmiş yanıt."):new OpenAIClient.Result(answer.trim(),false);
-        }catch(Exception e){return error(ProviderStatus.label(p)+": Bağlantı veya yanıt hatası ("+e.getClass().getSimpleName()+").");}
+        }catch(SocketTimeoutException e){return error(ProviderStatus.label(p)+": Bağlantı zaman aşımına uğradı. İnternet bağlantısını kontrol et.");}
+        catch(UnknownHostException e){return error(ProviderStatus.label(p)+": Sunucu adresi bulunamadı. İnternet veya DNS bağlantısını kontrol et.");}
+        catch(javax.net.ssl.SSLException e){return error(ProviderStatus.label(p)+": Güvenli bağlantı kurulamadı. Tablet tarihini ve saatini kontrol et.");}
+        catch(Exception e){return error(ProviderStatus.label(p)+": Bağlantı veya yanıt hatası ("+e.getClass().getSimpleName()+").");}
         finally{if(c!=null)c.disconnect();}
     }
     // Independent authentication check: no audio, prompt or photo is sent.

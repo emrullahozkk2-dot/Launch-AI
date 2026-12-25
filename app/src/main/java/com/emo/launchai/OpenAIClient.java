@@ -8,8 +8,9 @@ import java.nio.charset.StandardCharsets;
 final class OpenAIClient {
     static final String DEFAULT_MODEL="gpt-6.2-sol";
     static final class Result {
-        final String text; final boolean error;
-        Result(String text,boolean error){this.text=text;this.error=error;}
+        final String text; final boolean error; final int httpStatus;
+        Result(String text,boolean error){this(text,error,0);}
+        Result(String text,boolean error,int httpStatus){this.text=text;this.error=error;this.httpStatus=httpStatus;}
     }
     static Result request(String key,String model,String system,String user,boolean test){
         return requestInternal(key,model,system,user,test,null);

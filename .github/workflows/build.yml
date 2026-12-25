@@ -63,6 +63,10 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/gate-tests" app/src/main/java/com/emo/launchai/VoiceGate.java app/src/main/java/com/emo/launchai/VoiceCommands.java tools/VoiceGateTest.java
           java -cp "$RUNNER_TEMP/gate-tests" com.emo.launchai.VoiceGateTest
+      - name: Yerel menu guvenligi ve Gemini yedek model testleri
+        run: |
+          javac -d "$RUNNER_TEMP/menu-tests" app/src/main/java/com/emo/launchai/VoiceCommands.java app/src/main/java/com/emo/launchai/MenuPolicy.java app/src/main/java/com/emo/launchai/ProviderStatus.java tools/MenuPolicyTest.java
+          java -cp "$RUNNER_TEMP/menu-tests" com.emo.launchai.MenuPolicyTest
       - run: gradle assembleDebug
       - name: Imzali APK icinden modeli kur ve dogrula
         run: |

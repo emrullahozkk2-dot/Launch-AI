@@ -1,7 +1,7 @@
 package com.emo.launchai;
 final class ProviderStatus {
     static final String GEMINI="gemini", GROQ="groq", OPENAI="openai", ANTHROPIC="anthropic", OFFLINE="offline";
-    static final String LIVE_MODEL="gemini-live-1", FLASH_MODEL="gemini-3.8-flash", GROQ_MODEL="openai/gpt-oss-20b";
+    static final String LIVE_MODEL="gemini-live-1", FLASH_MODEL="gemini-3.8-flash", FLASH_FALLBACK="gemini-3.5-flash-lite", GROQ_MODEL="openai/gpt-oss-20b";
     static String label(String p){switch(p){case GEMINI:return "Gemini";case GROQ:return "Groq";case OPENAI:return "OpenAI";case ANTHROPIC:return "Anthropic";default:return "Vosk";}}
     // Google AI Studio now creates authorization keys with the AQ. prefix.
     // Syntax checks are local only; Google's response determines actual validity.
@@ -38,5 +38,6 @@ final class ProviderStatus {
         case 1011:case 500:case 502:case 503:return prefix+"Sunucu geçici olarak kullanılamıyor.";
         default:return prefix+"Bağlantı tamamlanamadı. İnternet ve API ayarlarını kontrol et.";}
     }
+    static boolean fallbackEligible(int code){return code==404||code==500||code==502||code==503||code==504;}
     static byte[] pcm16(short[] s,int count){byte[] b=new byte[count*2];for(int i=0;i<count;i++){b[2*i]=(byte)s[i];b[2*i+1]=(byte)(s[i]>>8);}return b;}
 }

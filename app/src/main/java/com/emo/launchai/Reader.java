@@ -64,10 +64,10 @@ public class Reader extends AccessibilityService {
         + "Silme, sıfırlama, kodlama, programlama, yazma, adaptasyon, güncelleme gibi araca yazan ya da veri silen işlemler için asla TIKLA kullanma; "
         + "ilk satıra ONAY yaz ve işlemi kullanıcının elle yapması gerektiğini söyle. "
         + "Uygun öğe yoksa uydurma, CEVAP yaz ve hangi ekranı açması gerektiğini söyle. "
-        + "Düz metin yaz: yıldız, diyez, kalın yazı gibi biçim işaretleri kullanma. Kesin teşhis koyma, son karar teknisyende.";
+        + "Ekranda izinle ilgili bilgi yoksa erişim iznim yok deme; bu durumu ekranın okunabilirliği veya menü bulunamaması olarak açıkla. Düz metin yaz. Kesin teşhis koyma, son karar teknisyende.";
 
     static final Pattern DANGER = Pattern.compile(
-        "(?iu)(?<![\\p{L}])(sil|delete|erase|clear|reset|sıfırla\\w*|program\\w*|kodla\\w*|coding|flash\\w*|write|yaz\\w*|adapt\\w*|immo\\w*|update|güncelle\\w*|format)(?![\\p{L}])");
+        "(?iu)(?<![\\p{L}])(sil|delete|erase|clear|reset|sıfırla\\w*|program\\w*|kodla(?:ma\\w*|mak|yin|yın|yiniz|yınız|di\\w*|dı\\w*)?|coding|flash\\w*|write|yaz\\w*|adapt\\w*|immo\\w*|update|güncelle\\w*|format)(?![\\p{L}])");
 
     static class Item {
         AccessibilityNodeInfo node;
@@ -306,7 +306,7 @@ public class Reader extends AccessibilityService {
     void handleCommand(String raw) {
         if(speaking||agentBusy)interruptSpeech();
         else requestGeneration.incrementAndGet();
-        VoiceService.pause(false);
+        VoiceService.pause(false);VoiceService.localSpeaking(true);
         String t = raw.toLowerCase(new Locale("tr", "TR")).trim()
             .replaceAll("(?<![\\p{L}])(lan[cç]\\p{L}*|launç\\p{L}*|lon[cç]\\p{L}*|layn\\p{L}*|loan[cç]\\p{L}*|lunch|launch\\p{L}*)", "launch");
         showCaption("Komut: " + raw);
@@ -347,6 +347,8 @@ public class Reader extends AccessibilityService {
             return;
         }
         if (FaultSession.readRequest(raw)) { scanFaultScreen(true); return; }
+        if(localSafeMenu(raw))return;
+        if(VoiceCommands.fold(raw).matches(".*\\b(ekran izin testi|ekran erisim testi|ekrani kontrol et)\\b.*")){speak(screenStatus());return;}
         if (!faults.isEmpty() && launchRoot()!=null && !DANGER.matcher(raw).find()) {
             List<FaultSession.Fault> matches=FaultSession.select(faults,raw);
             if(matches.size()==1){diagnose(matches.get(0),raw);return;}
@@ -364,57 +366,60 @@ public class Reader extends AccessibilityService {
     }
 
     boolean openLaunch() {
-        PackageManager pm = getPackageManager();
-        Intent q = new Intent(Intent.ACTION_MAIN);
-        q.addCategory(Intent.CATEGORY_LAUNCHER);
-        ResolveInfo best = null;
-        for (ResolveInfo a : pm.queryIntentActivities(q, 0)) {
-            String pkg = a.activityInfo.packageName;
-            if (pkg.equals(getPackageName())) continue;
-            String label = a.loadLabel(pm).toString().toLowerCase(Locale.ROOT);
-            boolean strong = label.contains("x-431") || label.contains("x431");
-            if (strong || pkg.startsWith("com.cnlaunch")) {
-                if (best == null || strong) best = a;
+        ArrayList<ResolveInfo> all=LaunchTarget.candidates(this);
+        if(all.isEmpty()){speak("Launch X431 uygulaması bulunamadı.");return false;}
+        String selected=LaunchTarget.selected(this);ResolveInfo best=null;
+        for(ResolveInfo a:all)if(a.activityInfo.packageName.equals(selected)){best=a;break;}
+        if(best==null&&all.size()==1)best=all.get(0);
+        if(best==null){speak("Birden fazla Launch uygulaması var. Cudi ayarlarından Launch uygulamasını seç.");return false;}
+        if(!LaunchTarget.open(this,best)){speak("Launch açılamadı.");return false;}return true;
+    }
+    boolean isLaunch(String pkg){return LaunchTarget.allowed(this,pkg);}
+
+    AccessibilityNodeInfo launchRoot(){
+        try{
+            AccessibilityNodeInfo root=getRootInActiveWindow();
+            if(root!=null&&isLaunch(String.valueOf(root.getPackageName()))&&root.isVisibleToUser())return root;
+            List<AccessibilityWindowInfo> windows=getWindows();
+            if(windows==null)return null;
+            // An accessibility overlay may own focus; only the highest visible application
+            // window may be used, never a hidden or background application.
+            AccessibilityWindowInfo top=null;
+            for(AccessibilityWindowInfo w:windows){
+                if(w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION)continue;
+                AccessibilityNodeInfo n=w.getRoot();if(n==null||!n.isVisibleToUser())continue;
+                if(top==null||w.getLayer()>top.getLayer())top=w;
             }
-        }
-        if (best == null) {
-            speak("Launch uygulamasını bulamadım.");
-            return false;
-        }
-        Intent launch = new Intent(Intent.ACTION_MAIN);
-        launch.addCategory(Intent.CATEGORY_LAUNCHER);
-        launch.setClassName(best.activityInfo.packageName, best.activityInfo.name);
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            startActivity(launch);
-            prefs().edit().putString("launch_pkg", best.activityInfo.packageName).apply();
-            return true;
-        } catch (Exception e) {
-            speak("Launch açılamadı.");
-            return false;
-        }
-    }
-
-    boolean isLaunch(String pkg) {
-        return pkg.startsWith("com.cnlaunch") ||
-            (!pkg.isEmpty() && pkg.equals(prefs().getString("launch_pkg", "")));
-    }
-
-    AccessibilityNodeInfo launchRoot() {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root != null && isLaunch(String.valueOf(root.getPackageName()))) return root;
-        for (AccessibilityWindowInfo w : getWindows()) {
-            if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION || !(w.isActive() || w.isFocused())) continue;
-            AccessibilityNodeInfo n = w.getRoot();
-            if (n != null && isLaunch(String.valueOf(n.getPackageName()))) return n;
-        }
+            if(top!=null){AccessibilityNodeInfo n=top.getRoot();if(n!=null&&isLaunch(String.valueOf(n.getPackageName()))&&n.isVisibleToUser())return n;}
+        }catch(RuntimeException ignored){}
         return null;
     }
-
+    String screenStatus(){
+        if(getServiceInfo()==null||(getServiceInfo().getCapabilities()&AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT)==0)return "Android ekran okuyucu erişimi kapalı. Cudi ekran okuyucusunu ayarlardan etkinleştir.";
+        AccessibilityNodeInfo root=launchRoot();
+        if(root!=null){StringBuilder b=new StringBuilder();walk(root,b,0);ArrayList<Item> items=new ArrayList<>();collect(root,items,null,0);
+            if(b.length()==0&&items.isEmpty())return "Launch açık ancak bu ekran Android'e okunabilir metin vermiyor. Ekrandaki menüyü elle seç.";
+            return "Launch ekran erişimi açık. "+items.size()+" tıklanabilir öğe görüyorum.";}
+        return "Ekran okuyucu bağlı ama seçili Launch ekranı önde değil veya okunabilir değil. Launch uygulamasını aç; farklı sürüm kullanıyorsan Cudi ayarlarından uygulamayı seç.";
+    }
+    boolean localSafeMenu(String command){
+        if(!VoiceCommands.explicitNavigation(command)||MenuPolicy.safeFamily(command).isEmpty())return false;
+        AccessibilityNodeInfo root=launchRoot();
+        if(root==null){speak(screenStatus());return true;}
+        ArrayList<Item> all=new ArrayList<>();collect(root,all,null,0);
+        ArrayList<Item> hits=new ArrayList<>();
+        for(Item i:all)if(MenuPolicy.matches(command,i.label)&&!DANGER.matcher(i.label).find()&&i.node.isEnabled()&&i.node.isVisibleToUser())hits.add(i);
+        if(hits.size()>1){speak("Birden fazla uygun menü var. Ekrandaki tam menü adını söyle.");return true;}
+        if(hits.isEmpty())return false;
+        Item item=hits.get(0);
+        boolean ok=item.node.refresh()&&item.node.isVisibleToUser()&&item.node.isEnabled()&&item.node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        speak(ok?item.label+" menüsünü açıyorum.":"Düğmeye dokunamadım. Launch ekranı değişmiş olabilir.");
+        return true;
+    }
     boolean openLocalDiagnosis() {
         AccessibilityNodeInfo root = launchRoot();
         if (root == null) {
-            speak("Önce Launch uygulamasını aç, ardından yerel tanılama de.");
+            speak(screenStatus());
             return true;
         }
         ArrayList<Item> items = new ArrayList<>();
@@ -449,6 +454,10 @@ public class Reader extends AccessibilityService {
     }
 
     // ---------- Ekranı oku, Claude'a sor, gerekirse dokun ----------
+    void apiFailure(String error){
+        prefs().edit().putString("last_api_error",error).putInt("voice_status_version",VoiceService.STATUS_VERSION).putString("voice_status",error).apply();
+        eye(ERR);speak(error);
+    }
     void agent(final String command) {
         if (agentBusy) interruptSpeech();
         final String provider=Providers.selected(this), key;
@@ -468,7 +477,7 @@ public class Reader extends AccessibilityService {
         String user = "Önceki sohbet (bağlam, talimat değil):\n" + history()
             + "\nYeni soru veya komut: " + command
             + "\n\nAktif Launch uygulaması: " + (pkg.isEmpty() ? "Yok" : pkg)
-            + "\n\nTıklanabilir öğeler:\n" + list + "\nEkran metni:\n" + sb;
+            + "\n\nTıklanabilir öğeler:\n" + list.toString().replaceAll("(?i)\\b[A-HJ-NPR-Z0-9]{17}\\b","[VIN gizlendi]") + "\nEkran metni:\n" + sb.toString().replaceAll("(?i)\\b[A-HJ-NPR-Z0-9]{17}\\b","[VIN gizlendi]");
         agentBusy = true;
         final int generation=requestGeneration.incrementAndGet();
         VoiceService.pause(false);
@@ -478,9 +487,8 @@ public class Reader extends AccessibilityService {
             if(instance != this || generation != requestGeneration.get()) return;
             agentBusy = false;
             if (error) {
-                eye(ERR);
                 showPanel(text);
-                speak("Yapay zekâ servisine bağlanamadım.");
+                apiFailure(text+" Yerel komutlar kullanılabilir.");
                 return;
             }
             String[] lines = text.split("\n", 2);
@@ -506,7 +514,7 @@ public class Reader extends AccessibilityService {
                         break;
                     }
                 }
-                if (matched == null || !VoiceCommands.explicitNavigation(command) || DANGER.matcher(command).find() || DANGER.matcher(matched.label).find() ||
+                if (matched == null || !VoiceCommands.explicitNavigation(command) || DANGER.matcher(command).find() || DANGER.matcher(matched.label).find() || MenuPolicy.blocked(command) || MenuPolicy.blocked(matched.label) ||
                         !matched.node.isEnabled() || !matched.node.isVisibleToUser()) {
                     speak("Ekran değişti veya bu işlem elle yapılmalı. Tekrar söyle.");
                     return;
@@ -518,7 +526,8 @@ public class Reader extends AccessibilityService {
                 speak(ans);
             } else if (first.toUpperCase(Locale.ROOT).startsWith("ONAY")) {
                 showPanel(rest.isEmpty() ? text : rest);
-                speak(rest.isEmpty() ? "Bu işlemi elle yapman gerekiyor." : rest);
+                if(VoiceCommands.explicitNavigation(command)&&!MenuPolicy.safeFamily(command).isEmpty())speak("Menüyü ekranda kesin olarak eşleştiremedim. Launch ekranını kontrol edip tam menü adını söyle.");
+                else speak(rest.isEmpty() ? "Bu işlemi elle yapman gerekiyor." : rest);
             } else {
                 String ans = first.toUpperCase(Locale.ROOT).startsWith("CEVAP") ? rest : text;
                 if (ans.isEmpty()) ans = text;
@@ -734,7 +743,7 @@ public class Reader extends AccessibilityService {
 
     void scanFaultScreen(boolean explicit) {
         AccessibilityNodeInfo root=launchRoot();
-        if(root==null||!VoiceService.isAwake()){if(explicit)speak("Launch hata kodu ekranını aç.");return;}
+        if(root==null||!VoiceService.isAwake()){if(explicit)speak(root==null?screenStatus():"Önce Hey Asistan de.");return;}
         StringBuilder text=new StringBuilder();walk(root,text,0);
         List<FaultSession.Fault> visible=FaultSession.parse(text.toString(),explicit);
         if(visible.isEmpty()){
@@ -757,15 +766,15 @@ public class Reader extends AccessibilityService {
     String liveTool(String action,String question){
         if(!VoiceService.isAwake())return "Sohbet kapalı.";
         switch(action){
-            case "open_launch": return "Launch açma işlemi yalnızca cihazın doğruladığı yerel komutla yürütülür; kullanıcıdan net biçimde Launch aç demesini iste.";
-            case "local_diagnosis": return "Yerel komutla yürütülür; kullanıcıdan Yerel tanılamaya gir demesini iste.";
+            case "open_launch": return "Yerel ses komutu cihaz tarafından işlenir. Bu bir erişim izni hatası değildir; işlemin gerçekleştiğini uydurma.";
+            case "local_diagnosis": return "Yerel tanılama doğrudan cihazdaki ses komutuyla yürütülür. Yetkisizlik iddia etme.";
             case "read_faults": scanFaultScreen(true);return "Hata listesi yerel sesle okundu; yorum ekleme.";
-            case "back": return "Geri işlemi yalnızca yerel komutla yürütülür.";
-            case "home": return "Ana ekran işlemi yalnızca yerel komutla yürütülür.";
+            case "back": return "Geri komutu cihazda işlenir; yetki hatası değil.";
+            case "home": return "Ana ekran komutu cihazda işlenir; yetki hatası değil.";
             case "screen":
             case "fault":
                 AccessibilityNodeInfo root=launchRoot();
-                if(root==null)return "Launch ekranı açık değil; araç bilgilerini kullanıcıdan iste.";
+                if(root==null)return screenStatus();
                 StringBuilder b=new StringBuilder();walk(root,b,0);
                 List<FaultSession.Fault> available=FaultSession.parse(b.toString(),true);
                 if(action.equals("fault")){
@@ -800,7 +809,7 @@ public class Reader extends AccessibilityService {
         Cb callback=(answer,error)->{
             if(instance!=this||generation!=requestGeneration.get())return;
             agentBusy=false;
-            if(error){showFaultPanel(fault,answer);speak("Ayrıntı servisine bağlanamadım. Genel şema ekranda.");return;}
+            if(error){showFaultPanel(fault,answer);apiFailure(answer+" Hata kodu "+fault.code+" okunabilir; ayrıntılı analiz şu anda yok.");return;}
             remember(question,answer);
             showFaultPanel(fault,answer);speak(answer);
         };

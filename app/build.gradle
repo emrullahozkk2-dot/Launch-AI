@@ -5,7 +5,7 @@ def signingAlias = System.getenv('LAUNCH_AI_KEY_ALIAS')
 def signingKeyPassword = System.getenv('LAUNCH_AI_KEY_PASSWORD')
 def stableSigning = [signingPath, signingPassword, signingAlias, signingKeyPassword].every { it }
 android { namespace 'com.emo.launchai'; compileSdk 35
- defaultConfig { applicationId 'com.emo.launchai'; minSdk 28; targetSdk 35; versionCode 24; versionName '0.9.0' }
+ defaultConfig { applicationId 'com.emo.launchai'; minSdk 28; targetSdk 35; versionCode 25; versionName '0.9.1' }
  signingConfigs {
    if (stableSigning) {
      stable {
