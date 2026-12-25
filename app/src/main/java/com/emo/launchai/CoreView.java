@@ -40,7 +40,7 @@ final class CoreView extends View {
             p.setStrokeWidth(j%5==0?R*.012f:R*.005f);color(accent,j%5==0?190:65);
             c.drawLine((float)Math.cos(a)*inner,(float)Math.sin(a)*inner,(float)Math.cos(a+.12)*outer,(float)Math.sin(a+.12)*outer,p);
         }
-        for(int i=0;i<3;i++){float r=R*(.46f+i*.095f);rect.set(-r,-r,r,r);p.setStrokeWidth(R*.012f);color(accent,120);c.drawArc(rect,t*(i%2==0?24:-32)+i*95,95,p);}
+        for(int i=0;i<3;i++){float r=R*(.46f+i*.095f);rect.set(-r,-r,r,r);p.setStrokeWidth(R*.012f);color(accent,120);c.drawArc(rect,t*(i%2==0?24:-32)+i*95,95,false,p);}
         p.setStyle(Paint.Style.FILL);p.setShader(new RadialGradient(-R*.09f,-R*.08f,R*.43f,new int[]{0xff162a43,0xff081725,0xff02070e},null,Shader.TileMode.CLAMP));c.drawCircle(0,0,R*.33f,p);p.setShader(null);
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(R*.012f);color(accent,230);c.drawCircle(0,0,R*.33f,p);
         // Three-dimensional signal trace across the pupil.
