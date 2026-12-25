@@ -1,7 +1,6 @@
 """Cudi for personal Windows PCs. No arbitrary shell execution or vehicle writes."""
 from array import array
 import sys
-# Align pywinauto/comtypes with PyInstaller's PythonWin initialization.
 sys.coinit_flags=2
 import pythoncom
 import base64, ctypes, io, json, math, os, queue, re, subprocess, sys, tempfile, threading, time, wave
@@ -157,7 +156,7 @@ class Cudi:
         self.root.after(40,self.animate)
     def listen(self):
         try:
-            model=vosk.Model(str(MODEL));rec=vosk.Recognizer(model,16000)
+            model=vosk.Model(str(MODEL));rec=vosk.KaldiRecognizer(model,16000)
             def callback(data,frames,ti,status):
                 try:
                     raw=bytes(data); pcm=array('h');pcm.frombytes(raw)
@@ -241,7 +240,7 @@ class Cudi:
 if __name__=="__main__":
     if "--self-test" in sys.argv:
         assert route("ana ekrana geç")[0]=="home"
-        model=vosk.Model(str(MODEL));assert vosk.Recognizer(model,16000);sys.exit(0)
+        model=vosk.Model(str(MODEL));assert vosk.KaldiRecognizer(model,16000);sys.exit(0)
     try:
         hwnd=ctypes.windll.kernel32.GetConsoleWindow()
         if hwnd:ctypes.windll.user32.ShowWindow(hwnd,0)
