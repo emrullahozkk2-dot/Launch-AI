@@ -239,4 +239,8 @@ if __name__=="__main__":
     if "--self-test" in sys.argv:
         assert route("ana ekrana geç")[0]=="home"
         model=vosk.Model(str(MODEL));assert vosk.Recognizer(model,16000);sys.exit(0)
+    try:
+        hwnd=ctypes.windll.kernel32.GetConsoleWindow()
+        if hwnd:ctypes.windll.user32.ShowWindow(hwnd,0)
+    except Exception:pass
     root=tk.Tk();Cudi(root);root.mainloop()

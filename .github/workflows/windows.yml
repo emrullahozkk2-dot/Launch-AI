@@ -31,14 +31,14 @@ jobs:
       - name: Build Windows executable
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --onedir --windowed --name Cudi-PC --collect-all vosk --collect-all sounddevice --collect-all _sounddevice_data --collect-all pywinauto --collect-all pyttsx3 --collect-all keyring --collect-all comtypes --hidden-import=keyring.backends.Windows --hidden-import=pythoncom --add-data "desktop/model;model" desktop/cudi_pc.py
+          python -m PyInstaller --noconfirm --onedir --console --name Cudi-PC --collect-all vosk --collect-all sounddevice --collect-all _sounddevice_data --collect-all pywinauto --collect-all pyttsx3 --collect-all keyring --collect-all comtypes --hidden-import=keyring.backends.Windows --hidden-import=pythoncom --add-data "desktop/model;model" desktop/cudi_pc.py
           Copy-Item desktop/README.md dist/Cudi-PC/README.md
       - name: Smoke test packaged model
         timeout-minutes: 3
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "dist/Cudi-PC/Cudi-PC.exe" -ArgumentList "--self-test" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Self test failed: $($p.ExitCode)" }
+          & "dist/Cudi-PC/Cudi-PC.exe" --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Self test failed: $LASTEXITCODE" }
       - name: Compress executable and dependencies
         run: Compress-Archive -Path dist/Cudi-PC -DestinationPath Cudi-PC-windows-x64.zip
       - uses: actions/upload-artifact@v4
