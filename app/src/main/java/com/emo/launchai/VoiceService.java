@@ -28,30 +28,33 @@ import java.util.Locale;
 /** Internetsiz Türkçe ses tanıma ile "Hey Cudi" bekleyen sürekli servis. */
 public class VoiceService extends Service implements RecognitionListener {
     static final String MODEL_NAME = "vosk-tr-0.3-verified-v54";
-    static final int STATUS_VERSION = 20;
+    static final int STATUS_VERSION = 21;
     static final long SESSION_MS = 10 * 60 * 1000L;
     static VoiceService instance;
     private volatile boolean paused;
     private volatile RealtimeVoice realtime;
     private boolean realtimeTried;
     static boolean liveBusy(){VoiceService s=instance;return s!=null&&s.realtime!=null&&(s.realtime.playing||s.realtime.busy);}
-    static void disableLive(){VoiceService s=instance;if(s!=null)s.closeLive();}
+    static void disableLive(){VoiceService s=instance;if(s!=null){s.closeLive();s.realtimeTried=false;}}
+    static void keyChanged(){VoiceService s=instance;if(s!=null){s.closeLive();s.realtimeTried=false;s.awakeUntil=0;Reader.resetConversation();Reader.eye(Reader.IDLE);}}
     static void cutLive(){VoiceService s=instance;if(s!=null&&s.realtime!=null)s.realtime.interrupt(true);}
     static void localSpeaking(boolean active){VoiceService s=instance;if(s!=null&&s.realtime!=null)s.realtime.localSpeech(active);}
     private void closeLive(){RealtimeVoice r=realtime;realtime=null;if(r!=null)r.close();}
     private void tryLive(String initial){
         if(realtimeTried||!getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("realtime_enabled",true))return;
         String key;
-        try{key=OpenAIKeyStore.get(this);}catch(Exception e){return;}
-        if(key.isEmpty())return;
+        try{key=OpenAIStatus.normalizeKey(OpenAIKeyStore.get(this));}catch(Exception e){report("RT-KEY: OpenAI anahtarı okunamadı. Yeniden kaydet.");return;}
+        if(key.isEmpty()){report("RT-KEY: OpenAI anahtarı yok; Vosk ile devam ediliyor.");return;}
+        if(!OpenAIStatus.plausibleKey(key)){report("RT-KEY: OpenAI anahtarı biçimi geçersiz. Anthropic değil OpenAI proje anahtarını kaydet.");return;}
         realtimeTried=true;
         Reader.eye(Reader.LOAD);Reader.caption("Canlı ses bağlantısı açılıyor...");
         final RealtimeVoice[] owner=new RealtimeVoice[1];
         try{
-            realtime=owner[0]=new RealtimeVoice(key,"gpt-realtime",initial,new RealtimeVoice.Listener(){
+            realtime=owner[0]=new RealtimeVoice(key,RealtimeStatus.DEFAULT_MODEL,initial,new RealtimeVoice.Listener(){
+                boolean connected;
                 boolean current(){return !destroyed&&realtime==owner[0]&&isAwake();}
-                public void ready(){if(current()){report("Canlı Türkçe sohbet açık • Vosk yedek");Reader.eye(Reader.LISTEN);}}
-                public void failed(String reason){if(current()){closeLive();report(reason+" Vosk ile devam ediliyor.");Reader.eye(Reader.LISTEN);if(!initial.trim().isEmpty())Reader.command(initial);else Reader.say("Canlı ses bağlantısı kurulamadı, yerel sesle devam ediyorum.");}}
+                public void ready(){if(current()){connected=true;report("Canlı Türkçe sohbet açık • Vosk yedek");Reader.eye(Reader.LISTEN);}}
+                public void failed(String reason){if(current()){closeLive();report(reason+" Vosk ile devam ediliyor.");Reader.eye(Reader.LISTEN);if(reason.startsWith("RT-401"))Reader.say("OpenAI anahtarı kabul edilmedi. Ayarlardan yeni anahtar kaydet. Yerel komutlar kullanılabilir.");else if(!connected&&!initial.trim().isEmpty())Reader.command(initial);else Reader.say("Canlı ses bağlantısı kesildi, yerel sesle devam ediyorum.");}}
                 public void state(int state){if(current()&&!Reader.isTalking())Reader.eye(state);}
                 public void heard(String text){if(current()){activate();Reader.caption("Duydum: "+text);}}
                 public String tool(String action,String question){Reader r=Reader.instance;return current()&&r!=null?r.liveTool(action,question):"Ekran okuyucu bağlı değil.";}
@@ -198,7 +201,7 @@ public class VoiceService extends Service implements RecognitionListener {
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("Model klasörü oluşturulamadı.");
             File md = new File(dir, MODEL_NAME);
             Reader.eye(Reader.LOAD);
-            report("v0.7.0 — APK içindeki 13 Türkçe model dosyası kontrol ediliyor...");
+            report("v0.7.1 — APK içindeki 13 Türkçe model dosyası kontrol ediliyor...");
             java.util.List<VoiceModelStore.Entry> entries = VoiceModelStore.manifest(path -> getAssets().open(path));
             if (!repair && VoiceModelStore.verified(md, entries, this::ensureRunning)) {
                 try {
@@ -230,7 +233,7 @@ public class VoiceService extends Service implements RecognitionListener {
                 if (!speech.startListening(this)) throw new IOException("Mikrofon dinlemesi başlatılamadı.");
             }
             Reader.eye(Reader.IDLE);
-            report("v0.7.0 — Vosk Türkçe hazır. Hey Asistan de. Yankı engelleme: "+(speech.echoCancellation?"açık":"yazılım filtresi"));
+            report("v0.7.1 — Vosk Türkçe hazır. Hey Asistan de. Yankı engelleme: "+(speech.echoCancellation?"açık":"yazılım filtresi"));
             // Remove only the previous model after the new recognizer is running.
             VoiceModelStore.deleteTree(new File(dir, "vosk-model-small-tr-0.3"));
         } catch (Exception | LinkageError e) {
@@ -240,7 +243,7 @@ public class VoiceService extends Service implements RecognitionListener {
             if (!destroyed && instance == this) {
                 Reader.eye(Reader.ERR);
                 String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                report("v0.7.0 ses hatası (" + phase + "): " + detail +
+                report("v0.7.1 ses hatası (" + phase + "): " + detail +
                     ". Ses modelini onar seçeneğini dene.");
             }
         }
@@ -378,6 +381,7 @@ public class VoiceService extends Service implements RecognitionListener {
         super.onDestroy();
     }
 }
+
 
 
 

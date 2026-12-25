@@ -51,6 +51,10 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/pcm-tests" app/src/main/java/com/emo/launchai/Pcm24.java tools/Pcm24Test.java
           java -cp "$RUNNER_TEMP/pcm-tests" com.emo.launchai.Pcm24Test
+      - name: Realtime hata ve ses cikisi testleri
+        run: |
+          javac -d "$RUNNER_TEMP/realtime-tests" app/src/main/java/com/emo/launchai/RealtimeStatus.java app/src/main/java/com/emo/launchai/OpenAIStatus.java app/src/main/java/com/emo/launchai/PlaybackPcm.java tools/RealtimeStatusTest.java
+          java -cp "$RUNNER_TEMP/realtime-tests" com.emo.launchai.RealtimeStatusTest
       - run: gradle assembleDebug
       - name: Imzali APK icinden modeli kur ve dogrula
         run: |

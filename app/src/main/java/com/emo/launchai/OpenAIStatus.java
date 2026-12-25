@@ -1,6 +1,13 @@
 package com.emo.launchai;
 /** User-facing diagnostics; never echo raw server bodies which may contain secrets. */
 final class OpenAIStatus {
+    static String normalizeKey(String key){
+        if(key==null)return "";
+        String s=key.trim();
+        if(s.regionMatches(true,0,"Bearer ",0,7))s=s.substring(7).trim();
+        return s.replaceAll("\\s+","");
+    }
+    static boolean plausibleKey(String key){return key!=null&&key.startsWith("sk-")&&!key.startsWith("sk-ant-")&&key.matches("[a-zA-Z0-9_-]{20,512}");}
     static boolean validModel(String model){return model!=null&&model.matches("[a-zA-Z0-9._-]{1,100}");}
     static String error(int status,String code){
         if(status==401)return "OpenAI 401: API anahtarı geçersiz, iptal edilmiş veya yetkisiz.";
@@ -21,3 +28,4 @@ final class OpenAIStatus {
         return "OpenAI boş yanıt döndürdü.";
     }
 }
+

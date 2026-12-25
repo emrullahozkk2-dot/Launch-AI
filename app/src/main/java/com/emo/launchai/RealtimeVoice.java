@@ -17,7 +17,14 @@ final class RealtimeVoice implements AutoCloseable {
     private final Listener listener;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final OkHttpClient client=new OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(0,TimeUnit.SECONDS).pingInterval(20,TimeUnit.SECONDS).build();
-    private final BlockingQueue<Chunk> queue=new ArrayBlockingQueue<>(128);
+    private final BlockingQueue<Chunk> queue=new LinkedBlockingQueue<>();
+    private final AtomicInteger queuedBytes=new AtomicInteger();
+    private volatile int playbackRate=24000;
+    private volatile boolean audioReady,sessionReady,compatibility,modelFallback;
+    private volatile String model;
+    private final String key;
+    private final boolean testOnly;
+    private volatile String stage="WebSocket";
     private final AtomicInteger generation=new AtomicInteger();
     private final Pcm24 pcm24=new Pcm24();
     private volatile WebSocket socket;
@@ -42,24 +49,44 @@ final class RealtimeVoice implements AutoCloseable {
         JSONObject o=new JSONObject();try{for(int i=0;i<kv.length;i+=2)o.put((String)kv[i],kv[i+1]);}catch(JSONException e){throw new IllegalArgumentException(e);}return o;
     }
     RealtimeVoice(String key,String model,String initial,Listener listener) {
-        this.listener=listener;this.initial=initial;
+        this(key,model,initial,listener,false);
+    }
+    RealtimeVoice(String key,String model,String initial,Listener listener,boolean testOnly) {
+        this.listener=listener;this.initial=initial;this.key=key;this.model=model;this.testOnly=testOnly;
+        connect();
+        player=new Thread(this::play,"cudi-realtime-audio");player.start();
+        main.postDelayed(()->{if(!ready&&!closed)fail("RT-TIMEOUT: "+stage+" zaman aşımı. İnternet ve API erişimini kontrol et.");},35000);
+    }
+    private void connect(){
         Request req=new Request.Builder().url("wss://api.openai.com/v1/realtime?model="+model)
             .header("Authorization","Bearer "+key).build();
         socket=client.newWebSocket(req,new WebSocketListener(){
-            @Override public void onOpen(WebSocket ws,Response response){socket=ws;if(closed){ws.cancel();return;}configure();}
-            @Override public void onMessage(WebSocket ws,String text){if(!closed)try{event(new JSONObject(text));}catch(Exception e){fail("Realtime yanıtı işlenemedi.");}}
-            @Override public void onFailure(WebSocket ws,Throwable e,Response r){fail("Canlı ses bağlantısı kurulamadı"+(r==null?".":" (HTTP "+r.code()+")."));}
-            @Override public void onClosed(WebSocket ws,int code,String reason){fail("Canlı ses bağlantısı kapandı.");}
+            @Override public void onOpen(WebSocket ws,Response response){socket=ws;if(closed){ws.cancel();return;}stage="Oturum";}
+            @Override public void onMessage(WebSocket ws,String text){if(!closed&&ws==socket)try{event(new JSONObject(text));}catch(Exception e){fail("RT-PROTOCOL: Sunucu yanıtı işlenemedi.");}}
+            @Override public void onFailure(WebSocket ws,Throwable e,Response r){if(closed||ws!=socket)return;
+                int status=r==null?0:r.code();String code="";
+                if(r!=null)try{JSONObject body=new JSONObject(r.peekBody(8192).string()).optJSONObject("error");if(body!=null)code=body.optString("code");}catch(Exception ignored){}
+                if(retryModel(status,code))return;
+                if(r!=null)fail(RealtimeStatus.describe(status,code,""));
+                else if(e instanceof javax.net.ssl.SSLException)fail("RT-TLS: Güvenli bağlantı kurulamadı. Tablet tarihini ve Android sertifikalarını kontrol et.");
+                else if(e instanceof java.net.UnknownHostException)fail("RT-DNS: OpenAI sunucusu bulunamadı. İnternet bağlantısını kontrol et.");
+                else if(e instanceof java.net.SocketTimeoutException)fail("RT-TIMEOUT: Canlı ses sunucusu yanıt vermedi.");
+                else fail("RT-NET: WebSocket bağlantısı kurulamadı ("+e.getClass().getSimpleName()+").");}
+            @Override public void onClosed(WebSocket ws,int code,String reason){if(ws==socket)fail("RT-CLOSED: Canlı ses bağlantısı kapandı ("+code+").");}
         });
-        player=new Thread(this::play,"cudi-realtime-audio");player.start();
-        main.postDelayed(()->{if(!ready&&!closed)fail("Canlı ses bağlantısı zaman aşımı.");},15000);
+
+    }
+    private boolean retryModel(int status,String code){
+        if(ready||modelFallback||!RealtimeStatus.modelUnavailable(status,code)||RealtimeStatus.LEGACY_MODEL.equals(model))return false;
+        modelFallback=true;model=RealtimeStatus.LEGACY_MODEL;sessionReady=false;stage="Yedek model";WebSocket old=socket;socket=null;if(old!=null)old.cancel();connect();return true;
     }
     private void configure(){
         JSONObject format=obj("type","audio/pcm","rate",24000);
         JSONObject input=obj("format",format,"noise_reduction",obj("type","near_field"),
             "transcription",obj("model","gpt-4o-mini-transcribe","language","tr","prompt","Cudi, Launch X431, EGR, DPF, ABS, ECU, yerel tanılama"),
             "turn_detection",obj("type","server_vad","threshold",0.55,"prefix_padding_ms",300,"silence_duration_ms",450,"create_response",true,"interrupt_response",true));
-        JSONObject output=obj("format",format,"voice","marin","speed",0.9);
+        JSONObject output=compatibility?obj("format",format):obj("format",format,"voice","marin");
+        if(compatibility){input=obj("format",format,"turn_detection",obj("type","server_vad","silence_duration_ms",500,"create_response",true,"interrupt_response",true));}
         JSONObject tool=obj("type","function","name","launch_screen","description","Kullanıcının açık isteğine göre Launch ekranını oku, seçilen hata şemasını göster veya güvenli navigasyon yap.",
             "parameters",obj("type","object","properties",obj("action",obj("type","string","enum",new JSONArray(java.util.Arrays.asList("screen","fault","open_launch","local_diagnosis","read_faults","back","home","sleep"))),"question",obj("type","string")),"required",new JSONArray(java.util.Arrays.asList("action","question"))));
         send(obj("type","session.update","session",obj("type","realtime","instructions",SYSTEM,"output_modalities",new JSONArray().put("audio"),
@@ -67,19 +94,24 @@ final class RealtimeVoice implements AutoCloseable {
     }
     private void send(JSONObject o){WebSocket w=socket;if(!closed&&w!=null&&!w.send(o.toString()))fail("Canlı ses bağlantısı kesildi.");}
     void microphone(short[] samples,int n){
-        if(!ready||closed||muted)return;
+        if(testOnly||!ready||closed||muted)return;
         WebSocket w=socket;if(w==null)return;
         if(w.queueSize()>192000){fail("İnternet yavaş, ses kuyruğu doldu.");return;}
         byte[] bytes=pcm24.convert(samples,n);
         send(obj("type","input_audio_buffer.append","audio",Base64.encodeToString(bytes,Base64.NO_WRAP)));
     }
+    private synchronized void maybeReady(){
+        if(closed||ready||!audioReady||!sessionReady)return;
+        ready=true;stage="Hazır";main.post(()->{if(!closed)listener.ready();});
+        if(testOnly)return;
+        String greeting=initial.trim().isEmpty()?"Cudi uyandı. Kısaca dinlediğini söyle.":initial;
+        send(obj("type","conversation.item.create","item",obj("type","message","role","user","content",new JSONArray().put(obj("type","input_text","text",greeting)))));
+        send(obj("type","response.create"));
+    }
     private void event(JSONObject e)throws JSONException{
         switch(e.optString("type")){
-            case "session.updated":
-                if(ready)return;ready=true;main.post(()->{if(!closed)listener.ready();});
-                if(!initial.trim().isEmpty())send(obj("type","conversation.item.create","item",obj("type","message","role","user","content",new JSONArray().put(obj("type","input_text","text",initial)))));
-                else send(obj("type","conversation.item.create","item",obj("type","message","role","user","content",new JSONArray().put(obj("type","input_text","text","Cudi uyandı. Kısaca dinlediğini söyle.")))));
-                send(obj("type","response.create"));break;
+            case "session.created": configure();break;
+            case "session.updated": sessionReady=true;maybeReady();break;
             case "input_audio_buffer.speech_started":
                 interrupt(false);state(Reader.LISTEN);break;
             case "input_audio_buffer.speech_stopped": state(Reader.THINK);break;
@@ -88,7 +120,9 @@ final class RealtimeVoice implements AutoCloseable {
                 if(dropAudio||muted)break;
                 String id=e.optString("item_id");
                 if(!id.equals(itemId)){itemId=id;contentIndex=e.optInt("content_index");itemStartFrames=framesWritten;}
-                if(!queue.offer(new Chunk(Base64.decode(e.getString("delta"),Base64.DEFAULT),generation.get())))fail("Ses oynatma kuyruğu doldu.");
+                byte[] chunk=Base64.decode(e.getString("delta"),Base64.DEFAULT);
+                if(queuedBytes.addAndGet(chunk.length)>3840000){fail("RT-BUFFER: Ses yanıtı çok uzun. Daha kısa bir açıklama iste.");break;}
+                queue.offer(new Chunk(chunk,generation.get()));
                 playing=true;state(Reader.SPEAK);break;
             case "conversation.item.input_audio_transcription.completed":
                 String heard=e.optString("transcript");main.post(()->{if(!closed)listener.heard(heard);});break;
@@ -105,52 +139,71 @@ final class RealtimeVoice implements AutoCloseable {
                     // Local voice reads exact DTCs and confirms navigation; avoid a second competing voice.
                     if(action.equals("screen")||action.equals("fault")){if(busy)toolFollowup=true;else send(obj("type","response.create"));}
                 });break;
-            case "response.done": busy=false; main.post(()->{if(!closed&&toolFollowup){toolFollowup=false;if(!dropAudio)send(obj("type","response.create"));}});break;
+            case "response.done":
+                JSONObject response=e.optJSONObject("response");
+                if(response!=null&&"failed".equals(response.optString("status"))){
+                    JSONObject details=response.optJSONObject("status_details"),err=details==null?null:details.optJSONObject("error");
+                    fail(RealtimeStatus.describe(0,err==null?"server_error":err.optString("code",err.optString("type")),err==null?"":err.optString("param")));break;
+                }
+                busy=false; main.post(()->{if(!closed&&toolFollowup){toolFollowup=false;if(!dropAudio)send(obj("type","response.create"));}});break;
             case "error":
-                JSONObject error=e.optJSONObject("error");String code=error==null?"":error.optString("code");
-                if(!code.contains("cancel")&&!code.contains("active_response")&&!code.contains("response_not_found")&&!code.contains("truncate"))fail("Realtime servis hatası"+(code.isEmpty()?".":": "+code));break;
+                JSONObject error=e.optJSONObject("error");String code=error==null?"":error.optString("code",error.optString("type"));
+                String param=error==null?"":error.optString("param");
+                if(RealtimeStatus.benign(code))break;
+                if(retryModel(0,code))break;
+                if(!ready&&!compatibility&&RealtimeStatus.configurationError(code,param)){compatibility=true;stage="Uyumlu oturum";configure();break;}
+                fail(RealtimeStatus.describe(0,code,param));break;
         }
     }
     private void state(int s){main.post(()->{if(!closed)listener.state(s);});}
     void localSpeech(boolean active){
-        if(closed)return;
-        if(active){muted=true;interrupt(true);send(obj("type","input_audio_buffer.clear"));}
-        else {send(obj("type","input_audio_buffer.clear"));muted=false;}
+        if(closed||muted==active)return;
+        if(active){muted=true;interrupt(true);if(sessionReady)send(obj("type","input_audio_buffer.clear"));}
+        else {if(sessionReady)send(obj("type","input_audio_buffer.clear"));muted=false;}
     }
     synchronized void interrupt(boolean cancel){
-        dropAudio=true;generation.incrementAndGet();queue.clear();
+        dropAudio=true;generation.incrementAndGet();queue.clear();queuedBytes.set(0);
         AudioTrack t=track;
         int played=0;
         if(t!=null)try{played=Math.min(framesWritten,t.getPlaybackHeadPosition());t.pause();t.flush();t.play();}catch(Exception ignored){}
         if(cancel&&busy)send(obj("type","response.cancel"));
-        if(!itemId.isEmpty()&&playing)send(obj("type","conversation.item.truncate","item_id",itemId,"content_index",contentIndex,"audio_end_ms",Math.max(0,(played-itemStartFrames)*1000/24000)));
+        if(!itemId.isEmpty()&&playing)send(obj("type","conversation.item.truncate","item_id",itemId,"content_index",contentIndex,"audio_end_ms",PlaybackPcm.milliseconds(played-itemStartFrames,playbackRate)));
         playing=false;busy=false;toolFollowup=false;framesWritten=0;itemStartFrames=0;itemId="";
     }
     private void play(){
         AudioTrack t=null;
         try{
-            int min=AudioTrack.getMinBufferSize(24000,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT);
-            t=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                .setAudioFormat(new AudioFormat.Builder().setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                .setBufferSizeInBytes(Math.max(min,4800)).setTransferMode(AudioTrack.MODE_STREAM).build();
-            if(t.getState()!=AudioTrack.STATE_INITIALIZED)throw new IllegalStateException();
-            track=t;t.play();
+            for(int rate:new int[]{24000,48000,44100,16000}){
+                try{
+                    int min=AudioTrack.getMinBufferSize(rate,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT);
+                    if(min<=0)continue;
+                    t=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                        .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                        .setBufferSizeInBytes(Math.max(min,rate/5)).setTransferMode(AudioTrack.MODE_STREAM).build();
+                    if(t.getState()==AudioTrack.STATE_INITIALIZED){t.play();playbackRate=rate;break;}
+                }catch(Exception ignored){}
+                if(t!=null){try{t.release();}catch(Exception ignored){}t=null;}
+            }
+            if(t==null)throw new IllegalStateException("AudioTrack");
+            track=t;PlaybackPcm resample=new PlaybackPcm(playbackRate);audioReady=true;maybeReady();
             while(!closed){
                 Chunk c=queue.poll(70,TimeUnit.MILLISECONDS);
                 if(c==null){if(playing&&!busy&&t.getPlaybackHeadPosition()>=framesWritten){playing=false;state(Reader.LISTEN);}continue;}
-                for(int pos=0;pos<c.data.length&&!closed&&generation.get()==c.gen;){
-                    int n=t.write(c.data,pos,Math.min(960,c.data.length-pos),AudioTrack.WRITE_NON_BLOCKING);
+                queuedBytes.updateAndGet(v->Math.max(0,v-c.data.length));
+                byte[] audio=resample.convert(c.data);
+                for(int pos=0;pos<audio.length&&!closed&&generation.get()==c.gen;){
+                    int n=t.write(audio,pos,Math.min(960,audio.length-pos),AudioTrack.WRITE_NON_BLOCKING);
                     if(n<0)throw new IllegalStateException();
                     if(n==0){Thread.sleep(5);continue;}pos+=n;framesWritten+=n/2;
                 }
             }
-        }catch(InterruptedException ignored){}catch(Exception e){if(!closed)fail("Canlı ses oynatılamadı.");}
+        }catch(InterruptedException ignored){}catch(Exception e){if(!closed)fail("RT-AUDIO: Tablet ses çıkışı açılamadı veya yazılamadı ("+e.getClass().getSimpleName()+").");}
         finally{track=null;if(t!=null){try{t.release();}catch(Exception ignored){}}}
     }
     private static final class Chunk{final byte[] data;final int gen;Chunk(byte[] d,int g){data=d;gen=g;}}
-    private void fail(String why){if(closed)return;close();main.post(()->listener.failed(why));}
+    private void fail(String why){synchronized(this){if(closed)return;close();}main.post(()->listener.failed(why));}
     @Override public synchronized void close(){
-        if(closed)return;closed=true;ready=false;playing=false;busy=false;queue.clear();generation.incrementAndGet();
+        if(closed)return;closed=true;ready=false;playing=false;busy=false;queue.clear();queuedBytes.set(0);generation.incrementAndGet();
         WebSocket w=socket;if(w!=null)w.cancel();if(player!=null)player.interrupt();client.dispatcher().executorService().shutdown();client.connectionPool().evictAll();
     }
 }
