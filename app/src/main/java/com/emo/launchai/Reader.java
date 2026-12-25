@@ -665,6 +665,8 @@ public class Reader extends AccessibilityService {
     AccessibilityNodeInfo launchRoot(){
         try{
             AccessibilityNodeInfo root=getRootInActiveWindow();
+            // Never fall through a focused permission/system dialog to the Launch window behind it.
+            if(root!=null&&!isLaunch(String.valueOf(root.getPackageName()))&&!getPackageName().equals(String.valueOf(root.getPackageName())))return null;
             if(root!=null&&isLaunch(String.valueOf(root.getPackageName())))return root;
             List<AccessibilityWindowInfo> windows=getWindows();
             if(windows==null)return null;
