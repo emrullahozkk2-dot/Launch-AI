@@ -9,6 +9,15 @@ import java.nio.charset.StandardCharsets;
 final class Providers {
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("launchai",Context.MODE_PRIVATE);}
     static String selected(Context c){return prefs(c).getString("ai_provider",OpenAIKeyStore.has(c)?ProviderStatus.OPENAI:!prefs(c).getString("key","").isEmpty()?ProviderStatus.ANTHROPIC:ProviderStatus.OFFLINE);}
+    static boolean canUseCloud(Context c){
+        if(ProviderStatus.OFFLINE.equals(selected(c)))return false;
+        try{
+            android.net.ConnectivityManager cm=(android.net.ConnectivityManager)c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.Network n=cm.getActiveNetwork();
+            android.net.NetworkCapabilities caps=n==null?null:cm.getNetworkCapabilities(n);
+            return caps!=null&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        }catch(Exception e){return false;}
+    }
     static void select(Context c,String p){prefs(c).edit().putString("ai_provider",p).apply();VoiceService.keyChanged();}
     static String key(Context c,String p)throws Exception{
         switch(p){case ProviderStatus.OPENAI:return OpenAIKeyStore.get(c);

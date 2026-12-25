@@ -48,7 +48,7 @@ public class VoiceService extends Service implements RecognitionListener {
     static void localSpeaking(boolean active){VoiceService s=instance;if(s!=null&&s.realtime!=null)s.realtime.localSpeech(active);}
     private void closeLive(){LiveVoice r=realtime;realtime=null;if(r!=null)r.close();}
     private void tryLive(String initial){
-        if(wakeOnly()||realtimeTried||!getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("realtime_enabled",true))return;
+        if(!Providers.canUseCloud(this)||wakeOnly()||realtimeTried||!getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("realtime_enabled",false))return;
         String provider=Providers.selected(this);
         if(!provider.equals(ProviderStatus.GEMINI)&&!provider.equals(ProviderStatus.OPENAI))return;
         String key;
@@ -65,7 +65,7 @@ public class VoiceService extends Service implements RecognitionListener {
                 boolean connected;
                 boolean current(){return !destroyed&&realtime==owner[0]&&isAwake();}
                 public void ready(){if(current()){connected=true;report(ProviderStatus.label(provider)+" • Canlı Türkçe sohbet açık • Vosk yedek");Reader.eye(Reader.LISTEN);}}
-                public void failed(String reason){if(current()){closeLive();getSharedPreferences("launchai",MODE_PRIVATE).edit().putString("last_api_error",reason).apply();report(reason+" Vosk ile devam ediliyor.");Reader.eye(Reader.LISTEN);if(reason.startsWith("RT-401")||reason.startsWith("Gemini 401")||reason.startsWith("Gemini 403"))Reader.say(ProviderStatus.label(provider)+" anahtarı kabul edilmedi. Ayarlardan yeni anahtar kaydet. Yerel komutlar kullanılabilir.");else if(!connected&&!initial.trim().isEmpty())Reader.command(initial);else Reader.say(reason+" Yerel sesle devam ediyorum.");}}
+                public void failed(String reason){if(current()){closeLive();getSharedPreferences("launchai",MODE_PRIVATE).edit().putString("last_api_error",reason).apply();report(reason+" Vosk ile devam ediliyor.");Reader.eye(Reader.LISTEN);if(!connected&&!initial.trim().isEmpty())Reader.command(initial);else Reader.say("Canlı bağlantı kesildi. Yerel komutlarla devam ediyorum.");}}
                 public void state(int state){if(current()&&!Reader.isTalking())Reader.eye(state);}
                 public void heard(String text){if(current()){activate();Reader.caption("Duydum: "+text);}}
                 public void completedSpeech(String text){if(current())handle(text,true);}
@@ -216,7 +216,7 @@ public class VoiceService extends Service implements RecognitionListener {
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("Model klasörü oluşturulamadı.");
             File md = new File(dir, MODEL_NAME);
             Reader.eye(Reader.LOAD);
-            report("v1.0.0 — APK içindeki 13 Türkçe model dosyası kontrol ediliyor...");
+            report("v1.2.1 — APK içindeki 13 Türkçe model dosyası kontrol ediliyor...");
             java.util.List<VoiceModelStore.Entry> entries = VoiceModelStore.manifest(path -> getAssets().open(path));
             if (!repair && VoiceModelStore.verified(md, entries, this::ensureRunning)) {
                 try {
@@ -249,7 +249,7 @@ public class VoiceService extends Service implements RecognitionListener {
                 if (!speech.startListening(this)) throw new IOException("Mikrofon dinlemesi başlatılamadı.");
             }
             Reader.eye(Reader.IDLE);
-            report("v1.0.0 — Vosk Türkçe hazır. Hey Asistan de. Yankı engelleme: "+(speech.echoCancellation?"açık":"yazılım filtresi"));
+            report("v1.2.1 — Vosk Türkçe hazır. Hey Asistan de. Yankı engelleme: "+(speech.echoCancellation?"açık":"yazılım filtresi"));
             // Remove only the previous model after the new recognizer is running.
             VoiceModelStore.deleteTree(new File(dir, "vosk-model-small-tr-0.3"));
         } catch (Exception | LinkageError e) {
@@ -259,7 +259,7 @@ public class VoiceService extends Service implements RecognitionListener {
             if (!destroyed && instance == this) {
                 Reader.eye(Reader.ERR);
                 String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                report("v1.0.0 ses hatası (" + phase + "): " + detail +
+                report("v1.2.1 ses hatası (" + phase + "): " + detail +
                     ". Ses modelini onar seçeneğini dene.");
             }
         }
