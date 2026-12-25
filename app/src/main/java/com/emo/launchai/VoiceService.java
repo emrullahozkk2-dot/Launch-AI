@@ -226,7 +226,7 @@ public class VoiceService extends Service implements RecognitionListener {
                 opened = null;
                 Recognizer r = new Recognizer(model, 16000.0f);
                 try { speech = new DuplexSpeech(r, 16000); } catch (Exception e) { r.close(); throw e; }
-                speech.sink=(pcm,n)->{RealtimeVoice r=realtime;if(r!=null)r.microphone(pcm,n);};
+                speech.sink=(pcm,n)->{RealtimeVoice live=realtime;if(live!=null)live.microphone(pcm,n);};
                 if (!speech.startListening(this)) throw new IOException("Mikrofon dinlemesi başlatılamadı.");
             }
             Reader.eye(Reader.IDLE);
