@@ -429,14 +429,9 @@ public class Reader extends AccessibilityService {
     // ---------- Ekranı oku, Claude'a sor, gerekirse dokun ----------
     void agent(final String command) {
         if (agentBusy) interruptSpeech();
-        final String key = prefs().getString("key", "").replaceAll("\\s", "");
-        final String openai;
-        try {openai=OpenAIKeyStore.get(this);} catch(Exception e){showPanel("OpenAI anahtarı cihazda okunamadı. Ayarlardan yeniden kaydet.");speak("OpenAI anahtarını yeniden kaydetmen gerekiyor.");return;}
-        if (key.isEmpty() && openai.isEmpty()) {
-            eye(ERR);
-            speak("API anahtarı kayıtlı değil.");
-            return;
-        }
+        final String provider=Providers.selected(this), key;
+        try {key=Providers.key(this,provider);} catch(Exception e){showPanel("API anahtarı cihazda okunamadı. Ayarlardan yeniden kaydet.");speak("API anahtarını yeniden kaydetmen gerekiyor.");return;}
+        if(key.isEmpty()){eye(ERR);speak("Seçilen sağlayıcı için API anahtarı kayıtlı değil.");return;}
         AccessibilityNodeInfo root = launchRoot();
         final String pkg = root == null ? "" : String.valueOf(root.getPackageName());
         StringBuilder sb = new StringBuilder();
@@ -510,7 +505,7 @@ public class Reader extends AccessibilityService {
                 speak(ans);
             }
         };
-        if(!openai.isEmpty())callOpenAI(openai,system,user,callback);else callClaude(key,system,user,callback);
+        callProvider(provider,key,system,user,callback);
     }
 
     void callClaude(final String key, final String system, final String user, final Cb cb) {
@@ -772,11 +767,10 @@ public class Reader extends AccessibilityService {
         String user="Seçilen hata kodu: "+fault.code+"\nEkrandaki açıklama: "+safeLabel+
             "\nKullanıcının sorusu: "+question.replaceAll("(?i)\\b[A-HJ-NPR-Z0-9]{17}\\b","[VIN gizlendi]");
         showFaultPanel(fault,"Hata: "+fault.line()+"\nOlası sebepler araştırılıyor...");
-        String openai;
-        try {openai=OpenAIKeyStore.get(this);} catch(Exception e){showFaultPanel(fault,"OpenAI anahtarı cihazda okunamadı. Ayarlardan yeniden kaydet.");speak("OpenAI anahtarını yeniden kaydetmen gerekiyor.");return;}
-        String anthropic=prefs().getString("key","").trim();
-        if(openai.isEmpty()&&anthropic.isEmpty()){
-            showFaultPanel(fault,"Hata: "+fault.line()+"\nAyrıntılı açıklama için Launch AI ayarlarında OpenAI veya Anthropic API anahtarını kaydet.");
+        String provider=Providers.selected(this),key;
+        try {key=Providers.key(this,provider);} catch(Exception e){showFaultPanel(fault,"API anahtarı cihazda okunamadı. Ayarlardan yeniden kaydet.");speak("API anahtarını yeniden kaydetmen gerekiyor.");return;}
+        if(key.isEmpty()){
+            showFaultPanel(fault,"Hata: "+fault.line()+"\nAyrıntılı açıklama için Launch AI ayarlarında bir API sağlayıcısı seç ve anahtarını kaydet.");
             speak("Hata kodu "+fault.code+". Ayrıntılı açıklama için bir API anahtarı gerekli. Genel şemayı gösteriyorum.");return;
         }
         agentBusy=true;eye(THINK);VoiceService.pause(false);
@@ -787,10 +781,17 @@ public class Reader extends AccessibilityService {
             remember(question,answer);
             showFaultPanel(fault,answer);speak(answer);
         };
-        if(!openai.isEmpty())callOpenAI(openai,DIAG_SYSTEM,user,callback);
-        else callClaude(anthropic,DIAG_SYSTEM,user,callback);
+        callProvider(provider,key,DIAG_SYSTEM,user,callback);
     }
 
+    void callProvider(String provider,String key,String system,String user,Cb cb){
+        if(provider.equals(ProviderStatus.OPENAI)){callOpenAI(key,system,user,cb);return;}
+        if(provider.equals(ProviderStatus.ANTHROPIC)){callClaude(key,system,user,cb);return;}
+        new Thread(()->{
+            OpenAIClient.Result result=Providers.request(provider,key,system,user,null);
+            handler.post(()->cb.done(result.text,result.error));
+        },"cudi-provider").start();
+    }
     void callOpenAI(String key,String system,String user,Cb cb){
         final String model=prefs().getString("openai_model",OpenAIClient.DEFAULT_MODEL);
         new Thread(()->{

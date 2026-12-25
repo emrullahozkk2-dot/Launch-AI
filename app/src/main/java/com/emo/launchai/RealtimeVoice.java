@@ -9,7 +9,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Personal BYOK session. Never logs credentials or microphone data. */
-final class RealtimeVoice implements AutoCloseable {
+final class RealtimeVoice implements LiveVoice {
     interface Listener {
         void ready(); void failed(String reason); void state(int state); void heard(String text);
         String tool(String action,String question); void answer(String text); void sleep();
@@ -38,7 +38,7 @@ final class RealtimeVoice implements AutoCloseable {
     private volatile AudioTrack track;
     private Thread player;
     private final String initial;
-    private static final String SYSTEM="Sen Cudi, Emrullah'ın Türkçe otomotiv asistanısın. Doğal, kısa ve sakin konuş. "
+    static final String SYSTEM="Sen Cudi, Emrullah'ın Türkçe otomotiv asistanısın. Doğal, kısa ve sakin konuş. "
         +"Kullanıcı bir kez uyandırınca sohbet sürer. Araç, marka, model, motor ve hata kodlarını bu oturumda hatırla. "
         +"Ekranla ilgili her soruda önce launch_screen aracını kullan. Launch açma, yerel tanılama, hata okuma, geri ve ana ekran için ilgili aracı kullan. "
         +"Hata listesini yorumlamadan önce oku ve hangi hata ile ilgili bilgi istediğini sor. Seçilen hata için anlam, olası nedenler, güvenli testler anlat. "
@@ -93,7 +93,7 @@ final class RealtimeVoice implements AutoCloseable {
             "audio",obj("input",input,"output",output),"tools",new JSONArray().put(tool),"tool_choice","auto","max_output_tokens",1000)));
     }
     private void send(JSONObject o){WebSocket w=socket;if(!closed&&w!=null&&!w.send(o.toString()))fail("Canlı ses bağlantısı kesildi.");}
-    void microphone(short[] samples,int n){
+    public void microphone(short[] samples,int n){
         if(testOnly||!ready||closed||muted)return;
         WebSocket w=socket;if(w==null)return;
         if(w.queueSize()>192000){fail("İnternet yavaş, ses kuyruğu doldu.");return;}
@@ -156,12 +156,12 @@ final class RealtimeVoice implements AutoCloseable {
         }
     }
     private void state(int s){main.post(()->{if(!closed)listener.state(s);});}
-    void localSpeech(boolean active){
+    public void localSpeech(boolean active){
         if(closed||muted==active)return;
         if(active){muted=true;interrupt(true);if(sessionReady)send(obj("type","input_audio_buffer.clear"));}
         else {if(sessionReady)send(obj("type","input_audio_buffer.clear"));muted=false;}
     }
-    synchronized void interrupt(boolean cancel){
+    public synchronized void interrupt(boolean cancel){
         dropAudio=true;generation.incrementAndGet();queue.clear();queuedBytes.set(0);
         AudioTrack t=track;
         int played=0;
@@ -202,6 +202,7 @@ final class RealtimeVoice implements AutoCloseable {
     }
     private static final class Chunk{final byte[] data;final int gen;Chunk(byte[] d,int g){data=d;gen=g;}}
     private void fail(String why){synchronized(this){if(closed)return;close();}main.post(()->listener.failed(why));}
+    public boolean isBusy(){return playing||busy;}
     @Override public synchronized void close(){
         if(closed)return;closed=true;ready=false;playing=false;busy=false;queue.clear();queuedBytes.set(0);generation.incrementAndGet();
         WebSocket w=socket;if(w!=null)w.cancel();if(player!=null)player.interrupt();client.dispatcher().executorService().shutdown();client.connectionPool().evictAll();

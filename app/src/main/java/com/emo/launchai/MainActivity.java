@@ -1,10 +1,10 @@
 package com.emo.launchai;
 import android.app.*; import android.os.*; import android.content.*; import android.content.pm.PackageManager; import android.provider.Settings; import android.speech.tts.TextToSpeech; import android.widget.*; import java.util.*;
 public class MainActivity extends Activity {
- RealtimeVoice realtimeTest; TextToSpeech tts; boolean ready; TextView status; EditText command, apiKey; final SharedPreferences.OnSharedPreferenceChangeListener voiceStatusListener=(prefs,key)->{if("voice_status".equals(key)&&status!=null)status.setText(prefs.getInt("voice_status_version",0)==VoiceService.STATUS_VERSION?prefs.getString(key,""):"Asistanı başlat.");};
- @Override public void onCreate(Bundle b){super.onCreate(b); LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(24,24,24,24);ScrollView scroll=new ScrollView(this);scroll.addView(l);setContentView(scroll);TextView version=new TextView(this);version.setText("CUDİ AI v0.7.1");version.setTextSize(22);l.addView(version);EyeView core=new EyeView(this);core.setState(Reader.IDLE);l.addView(core);status=new TextView(this);status.setText("Vosk Türkçe — asistanı başlat.");l.addView(status);tts=new TextToSpeech(this,s->{if(s==TextToSpeech.SUCCESS)ready=tts.setLanguage(new Locale("tr","TR"))>=TextToSpeech.LANG_AVAILABLE;});button(l,"Ekran okuyucu ayarları",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));button(l,"Türkçe ses testi",()->say("Launch asistanı hazır."));Switch live=new Switch(this);live.setText("Canlı sesli sohbet (OpenAI Realtime)");live.setChecked(getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("realtime_enabled",true));l.addView(live);
+ LiveVoice realtimeTest; TextToSpeech tts; boolean ready; TextView status; EditText command, apiKey; final SharedPreferences.OnSharedPreferenceChangeListener voiceStatusListener=(prefs,key)->{if("voice_status".equals(key)&&status!=null)status.setText(prefs.getInt("voice_status_version",0)==VoiceService.STATUS_VERSION?prefs.getString(key,""):"Asistanı başlat.");};
+ @Override public void onCreate(Bundle b){super.onCreate(b); LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(24,24,24,24);ScrollView scroll=new ScrollView(this);scroll.addView(l);setContentView(scroll);TextView version=new TextView(this);version.setText("CUDİ AI v0.8.0");version.setTextSize(22);l.addView(version);EyeView core=new EyeView(this);core.setState(Reader.IDLE);l.addView(core);status=new TextView(this);status.setText("Vosk Türkçe — asistanı başlat.");l.addView(status);tts=new TextToSpeech(this,s->{if(s==TextToSpeech.SUCCESS)ready=tts.setLanguage(new Locale("tr","TR"))>=TextToSpeech.LANG_AVAILABLE;});button(l,"Ekran okuyucu ayarları",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));button(l,"Türkçe ses testi",()->say("Launch asistanı hazır."));Switch live=new Switch(this);live.setText("Canlı sesli sohbet (Gemini / OpenAI)");live.setChecked(getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("realtime_enabled",true));l.addView(live);
  live.setOnCheckedChangeListener((v,checked)->{getSharedPreferences("launchai",MODE_PRIVATE).edit().putBoolean("realtime_enabled",checked).apply();if(!checked)VoiceService.disableLive();status.setText(checked?"Canlı sohbet sonraki uyandırmada açılır.":"Vosk çevrimdışı mod etkin.");});
- button(l,"CUDİ'Yİ BAŞLAT (Hey Asistan ile sohbet)",()->startVoice());button(l,"Ses modelini onar (internetsiz)",()->startVoice(true));button(l,"Asistanı durdur",()->stopVoice());button(l,"Güncellemeyi şimdi kontrol et",()->{status.setText("Güncelleme kontrol ediliyor...");Updater.check(getApplicationContext(),true);});command=new EditText(this);command.setHint("Komut yaz");l.addView(command);button(l,"Yazılı komut testi",()->accept(command.getText().toString()));apiKey=new EditText(this);apiKey.setHint("Anthropic API anahtarı (sk-ant-...)");apiKey.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);l.addView(apiKey);button(l,"API anahtarını kaydet",()->{String k=apiKey.getText().toString().replaceAll("\\s","");if(k.isEmpty()){say(getSharedPreferences("launchai",MODE_PRIVATE).getString("key","").isEmpty()?"Kayıtlı anahtar yok.":"Kayıtlı anahtar var.");return;}getSharedPreferences("launchai",MODE_PRIVATE).edit().putString("key",k).apply();apiKey.setText("");say("API anahtarı kaydedildi.");});
+ button(l,"CUDİ'Yİ BAŞLAT (Hey Asistan ile sohbet)",()->startVoice());button(l,"Ses modelini onar (internetsiz)",()->startVoice(true));button(l,"Asistanı durdur",()->stopVoice());button(l,"Güncellemeyi şimdi kontrol et",()->{status.setText("Güncelleme kontrol ediliyor...");Updater.check(getApplicationContext(),true);});command=new EditText(this);command.setHint("Komut yaz");l.addView(command);button(l,"Yazılı komut testi",()->accept(command.getText().toString()));addProviders(l);apiKey=new EditText(this);apiKey.setHint("Anthropic API anahtarı (sk-ant-...)");apiKey.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);apiKey.setSaveEnabled(false);l.addView(apiKey);button(l,"API anahtarını kaydet",()->{String k=apiKey.getText().toString().replaceAll("\\s","");if(k.isEmpty()){say(getSharedPreferences("launchai",MODE_PRIVATE).getString("key","").isEmpty()?"Kayıtlı anahtar yok.":"Kayıtlı anahtar var.");return;}getSharedPreferences("launchai",MODE_PRIVATE).edit().putString("key",k).apply();apiKey.setText("");selectProvider(ProviderStatus.ANTHROPIC);say("API anahtarı kaydedildi.");});
  EditText openaiKey=new EditText(this);openaiKey.setHint("OpenAI API anahtarı (isteğe bağlı)");openaiKey.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);openaiKey.setSaveEnabled(false);l.addView(openaiKey);
  EditText modelName=new EditText(this);modelName.setHint("OpenAI model adı");modelName.setText(getSharedPreferences("launchai",MODE_PRIVATE).getString("openai_model",OpenAIClient.DEFAULT_MODEL));l.addView(modelName);
  TextView apiStatus=new TextView(this);apiStatus.setText(OpenAIKeyStore.has(this)?"OpenAI anahtarı kayıtlı — bağlantıyı test et.":"OpenAI anahtarı kayıtlı değil.");l.addView(apiStatus);
@@ -13,7 +13,7 @@ public class MainActivity extends Activity {
    if(!OpenAIStatus.validModel(m)){apiStatus.setText("Geçerli model adı gir.");return;}
    try{
      if(!k.isEmpty()&&!OpenAIStatus.plausibleKey(k)){apiStatus.setText("OpenAI anahtarı geçersiz biçimde. platform.openai.com/api-keys üzerinden oluşturulan sk- veya sk-proj- anahtarını gir; sk-ant- kullanma.");return;}
-     if(!k.isEmpty()){OpenAIKeyStore.save(this,k);VoiceService.keyChanged();}else OpenAIKeyStore.get(this);
+     if(!k.isEmpty()){OpenAIKeyStore.save(this,k);selectProvider(ProviderStatus.OPENAI);VoiceService.keyChanged();}else OpenAIKeyStore.get(this);
      getSharedPreferences("launchai",MODE_PRIVATE).edit().putString("openai_model",m).apply();openaiKey.setText("");
      apiStatus.setText(OpenAIKeyStore.has(this)?(OpenAIKeyStore.encrypted(this)?"Anahtar şifreli kaydedildi. Bağlantıyı test et.":"Mevcut anahtar korundu; cihaz şifreleme desteği kontrol edilmeli."):"Önce API anahtarını gir.");
    }catch(Exception e){apiStatus.setText("Anahtar güvenli kaydedilemedi. Önceki kayıt değiştirilmedi.");}
@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
    final String key;
    try{key=OpenAIStatus.normalizeKey(OpenAIKeyStore.get(this));}catch(Exception e){apiStatus.setText("RT-KEY: Kayıtlı anahtar okunamadı; yeniden kaydet.");return;}
    if(!OpenAIStatus.plausibleKey(key)){apiStatus.setText("RT-KEY: Önce doğru OpenAI proje API anahtarını kaydet.");return;}
-   if(realtimeTest!=null)realtimeTest.close();
+   if(realtimeTest!=null){apiStatus.setText("Diğer canlı ses testinin bitmesini bekle.");return;}
    rtTest.setEnabled(false);apiStatus.setText("Canlı ses bağlantısı ve tablet ses çıkışı kontrol ediliyor...");
    try{
      realtimeTest=new RealtimeVoice(key,RealtimeStatus.DEFAULT_MODEL,"",new RealtimeVoice.Listener(){
@@ -47,10 +47,65 @@ public class MainActivity extends Activity {
  });
  button(l,"OpenAI API anahtarı oluştur / kontrol et",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://platform.openai.com/api-keys")));}catch(Exception e){apiStatus.setText("platform.openai.com/api-keys adresini tarayıcıdan aç.");}});
  button(l,"OpenAI anahtarını kaldır",()->{OpenAIKeyStore.remove(this);VoiceService.keyChanged();openaiKey.setText("");apiStatus.setText("OpenAI anahtarı kaldırıldı.");});
- TextView privacy=new TextView(this);privacy.setText("Seçilen hata kodu, ekran açıklaması ve sorunuz ayarlı API sağlayıcısına gönderilir. Otomatik hata okuma internet gerektirmez. Açık API bağlantı testi küçük ücretli bir istek gönderir. Canlı modda yalnızca uyandırdıktan sonra mikrofon sesi OpenAI API’ye gönderilir; sohbeti bitir dediğinde bağlantı kapanır. Canlı ses ve fotoğraf analizi ücretli API kullanır. Anahtar cihazda saklanır. Vosk modunu anahtarsız kullanabilirsin.");l.addView(privacy);
+ TextView privacy=new TextView(this);privacy.setText("Seçilen hata kodu, ekran açıklaması ve sorunuz ayarlı API sağlayıcısına gönderilir. Otomatik hata okuma internet gerektirmez. Açık API bağlantı testi küçük ücretli bir istek gönderir. Canlı modda yalnızca uyandırdıktan sonra mikrofon sesi seçtiğin Gemini veya OpenAI API’ye gönderilir; sohbeti bitir dediğinde bağlantı kapanır. Ücretsiz kota sınırlıdır; ücretli projelerde kullanım ücretlenebilir. Gemini ücretsiz hizmetinde veriler ürün geliştirmek için kullanılabilir; yalnızca kişisel test için kullan, müşteri verisi ve plaka/VIN içeren görüntüler gönderme. Gemini/Groq/OpenAI anahtarları cihazda şifrelenir. Vosk modunu anahtarsız kullanabilirsin.");l.addView(privacy);
  button(l,"Parça fotoğrafı seç ve analiz et",()->{Intent i=new Intent(Intent.ACTION_GET_CONTENT);i.setType("image/*");try{startActivityForResult(i,70);}catch(Exception e){status.setText("Fotoğraf seçici bulunamadı.");}});
  button(l,"Kamerayla parça fotoğrafı çek",()->{Intent i=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);try{startActivityForResult(i,71);}catch(Exception e){status.setText("Kamera uygulaması bulunamadı.");}});
  
+ }
+ final String[] providerIds={ProviderStatus.GEMINI,ProviderStatus.GROQ,ProviderStatus.OPENAI,ProviderStatus.ANTHROPIC,ProviderStatus.OFFLINE};
+ Spinner providerSpinner;
+ void selectProvider(String p){
+   if(!Providers.selected(this).equals(p))Providers.select(this,p);
+   if(providerSpinner!=null)for(int i=0;i<providerIds.length;i++)if(providerIds[i].equals(p))providerSpinner.setSelection(i);
+ }
+ void addProviders(LinearLayout l){
+   TextView heading=new TextView(this);heading.setText("Yapay zekâ sağlayıcısı");heading.setTextSize(20);l.addView(heading);
+   providerSpinner=new Spinner(this);
+   ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"Gemini • canlı ses + fotoğraf","Groq • Vosk + hızlı metin","OpenAI • canlı ses + fotoğraf","Anthropic • Vosk + metin","Vosk • çevrimdışı"});
+   adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);providerSpinner.setAdapter(adapter);l.addView(providerSpinner);
+   for(int i=0;i<providerIds.length;i++)if(providerIds[i].equals(Providers.selected(this)))providerSpinner.setSelection(i);
+   providerSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+     public void onItemSelected(android.widget.AdapterView<?> a,android.view.View v,int pos,long id){if(!Providers.selected(MainActivity.this).equals(providerIds[pos]))Providers.select(MainActivity.this,providerIds[pos]);}
+     public void onNothingSelected(android.widget.AdapterView<?> a){}
+   });
+   providerSection(l,ProviderStatus.GEMINI,"https://aistudio.google.com/apikey");
+   providerSection(l,ProviderStatus.GROQ,"https://console.groq.com/keys");
+ }
+ void providerSection(LinearLayout l,String provider,String link){
+   String label=ProviderStatus.label(provider);
+   EditText field=new EditText(this);field.setHint(label+" API anahtarı");field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);field.setSaveEnabled(false);l.addView(field);
+   TextView info=new TextView(this);info.setText(OpenAIKeyStore.hasProvider(this,provider)?label+" anahtarı kayıtlı.":label+" anahtarı kayıtlı değil.");l.addView(info);
+   button(l,label+" anahtarını kaydet ve seç",()->{
+     String k=field.getText().toString().replaceAll("\\s","");
+     if(k.isEmpty()&&OpenAIKeyStore.hasProvider(this,provider)){selectProvider(provider);info.setText(label+" seçildi.");return;}
+     if(!ProviderStatus.validKey(provider,k)){info.setText(label+" API anahtarının biçimi geçersiz.");return;}
+     try{OpenAIKeyStore.saveProvider(this,provider,k);selectProvider(provider);VoiceService.keyChanged();field.setText("");info.setText(label+" seçildi. Anahtar şifreli kaydedildi; bağlantıyı test et.");}
+     catch(Exception e){info.setText("Anahtar güvenli kaydedilemedi. Önceki kayıt korundu.");}
+   });
+   Button test=new Button(this);test.setText(label+" bağlantısını test et");l.addView(test);
+   test.setOnClickListener(v->{test.setEnabled(false);info.setText(label+" metin bağlantısı test ediliyor...");
+     new Thread(()->{
+       OpenAIClient.Result r;try{r=Providers.request(provider,Providers.key(this,provider),"Türkçe tek kısa cümle yaz.","Bağlantı testi: Hazırım yaz.",null);}
+       catch(Exception e){r=Providers.error("Anahtar okunamadı. Yeniden kaydet.");}
+       final OpenAIClient.Result done=r;runOnUiThread(()->{if(isDestroyed())return;test.setEnabled(true);info.setText(done.error?done.text:label+" bağlantısı başarılı.");});
+     },"cudi-api-test").start();
+   });
+   if(provider.equals(ProviderStatus.GEMINI)){
+     Button live=new Button(this);live.setText("Gemini canlı ses bağlantısını test et");l.addView(live);
+     live.setOnClickListener(v->{
+       String k;try{k=Providers.key(this,provider);}catch(Exception e){info.setText("Anahtar okunamadı.");return;}
+       if(!ProviderStatus.validKey(provider,k)){info.setText("Önce Gemini API anahtarını kaydet.");return;}
+       if(realtimeTest!=null){info.setText("Diğer canlı ses testinin bitmesini bekle.");return;}
+       live.setEnabled(false);info.setText("Gemini Live oturumu ve tablet ses çıkışı kontrol ediliyor...");
+       try{realtimeTest=new GeminiVoice(k,"",new RealtimeVoice.Listener(){
+         public void ready(){if(isDestroyed())return;info.setText("Gemini Live ve ses çıkışı hazır. Mikrofon verisi gönderilmedi.");live.setEnabled(true);if(realtimeTest!=null){realtimeTest.close();realtimeTest=null;}}
+         public void failed(String reason){if(isDestroyed())return;info.setText(reason);live.setEnabled(true);realtimeTest=null;}
+         public void state(int state){} public void heard(String text){} public String tool(String action,String q){return "Test";} public void answer(String text){} public void sleep(){}
+       },true);}catch(Exception e){live.setEnabled(true);info.setText("Gemini canlı ses testi başlatılamadı.");}
+     });
+   }
+   button(l,label+" API anahtarı oluştur",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(link)));}catch(Exception e){info.setText(link);}});
+   button(l,label+" anahtarını kaldır",()->{OpenAIKeyStore.removeProvider(this,provider);if(Providers.selected(this).equals(provider))VoiceService.keyChanged();field.setText("");info.setText(label+" anahtarı kaldırıldı.");});
  }
  void button(LinearLayout l,String s,Runnable r){Button b=new Button(this);b.setText(s);b.setOnClickListener(v->r.run());l.addView(b);}
  void say(String s){status.setText(s);if(ready)tts.speak(s,TextToSpeech.QUEUE_FLUSH,null,"test");}
@@ -67,8 +122,8 @@ public class MainActivity extends Activity {
      else {android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inJustDecodeBounds=true;try(java.io.InputStream in=getContentResolver().openInputStream(data.getData())){android.graphics.BitmapFactory.decodeStream(in,null,opts);}opts.inSampleSize=1;while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>1600)opts.inSampleSize*=2;opts.inJustDecodeBounds=false;try(java.io.InputStream in=getContentResolver().openInputStream(data.getData())){image=android.graphics.BitmapFactory.decodeStream(in,null,opts);}}
      if(image==null)throw new java.io.IOException();
      java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();image.compress(android.graphics.Bitmap.CompressFormat.JPEG,82,bytes);image.recycle();
-     answer=OpenAIClient.vision(OpenAIKeyStore.get(this),question,android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP));
-   }catch(Exception e){answer=new OpenAIClient.Result("Fotoğraf okunamadı veya OpenAI anahtarı eksik.",true);}
+     answer=Providers.vision(this,question,android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP));
+   }catch(Exception e){answer=new OpenAIClient.Result("Fotoğraf okunamadı veya seçilen API anahtarı eksik.",true);}
    final OpenAIClient.Result done=answer;runOnUiThread(()->{if(isDestroyed())return;status.setText(done.error?done.text:"Fotoğraf analizi hazır.");new AlertDialog.Builder(this).setTitle("Parça analizi").setMessage(done.text).setPositiveButton("Kapat",null).setNeutralButton("Sesli oku",(x,y)->say(done.text)).show();});
  },"cudi-photo").start();
  }
@@ -76,7 +131,7 @@ public class MainActivity extends Activity {
  void openLaunch(){Intent query=new Intent(Intent.ACTION_MAIN);query.addCategory(Intent.CATEGORY_LAUNCHER);ArrayList<android.content.pm.ResolveInfo> matches=new ArrayList<>();for(android.content.pm.ResolveInfo a:getPackageManager().queryIntentActivities(query,0)){String pkg=a.activityInfo.packageName;String label=a.loadLabel(getPackageManager()).toString().toLowerCase(Locale.ROOT);if(!pkg.equals(getPackageName())&&(label.contains("x-431")||label.contains("x431")||pkg.startsWith("com.cnlaunch.")))matches.add(a);}if(matches.isEmpty()){say("Launch uygulaması bulunamadı.");return;}String[] labels=new String[matches.size()];for(int i=0;i<labels.length;i++)labels[i]=matches.get(i).loadLabel(getPackageManager()).toString();new AlertDialog.Builder(this).setTitle("Açılacak Launch uygulamasını seç").setItems(labels,(d,i)->{android.content.pm.ResolveInfo a=matches.get(i);Intent launch=new Intent(Intent.ACTION_MAIN);launch.addCategory(Intent.CATEGORY_LAUNCHER);launch.setClassName(a.activityInfo.packageName,a.activityInfo.name);try{startActivity(launch);}catch(Exception e){say("Launch açılamadı.");}}).setNegativeButton("İptal",null).show();}
  boolean repairPending;
  void startVoice(){startVoice(false);}
- void startVoice(boolean repair){repairPending=repair;if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},3);return;}getSharedPreferences("launchai",MODE_PRIVATE).edit().putBoolean("auto",true).putInt("voice_status_version",VoiceService.STATUS_VERSION).putString("voice_status","v0.7.1 — ses modeli hazırlanıyor.").apply();Intent i=new Intent(this,VoiceService.class);i.putExtra(VoiceService.REPAIR_MODEL,repair);if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);status.setText(repair?"Türkçe ses modeli APK içinden yeniden kuruluyor.":"Asistan başlatıldı. Model kontrol ediliyor; bir kez Hey Asistan de.");}
+ void startVoice(boolean repair){repairPending=repair;if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},3);return;}getSharedPreferences("launchai",MODE_PRIVATE).edit().putBoolean("auto",true).putInt("voice_status_version",VoiceService.STATUS_VERSION).putString("voice_status","v0.8.0 — ses modeli hazırlanıyor.").apply();Intent i=new Intent(this,VoiceService.class);i.putExtra(VoiceService.REPAIR_MODEL,repair);if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);status.setText(repair?"Türkçe ses modeli APK içinden yeniden kuruluyor.":"Asistan başlatıldı. Model kontrol ediliyor; bir kez Hey Asistan de.");}
  void stopVoice(){getSharedPreferences("launchai",MODE_PRIVATE).edit().putBoolean("auto",false).putInt("voice_status_version",VoiceService.STATUS_VERSION).putString("voice_status","Asistan durduruldu.").apply();stopService(new Intent(this,VoiceService.class));status.setText("Asistan durduruldu.");}
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==3){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)startVoice(repairPending);else status.setText("Mikrofon izni verilmedi.");}}
  @Override protected void onResume(){super.onResume();SharedPreferences prefs=getSharedPreferences("launchai",MODE_PRIVATE);prefs.registerOnSharedPreferenceChangeListener(voiceStatusListener);String s=prefs.getString("voice_status","");if(prefs.getInt("voice_status_version",0)==VoiceService.STATUS_VERSION&&!s.isEmpty()&&status!=null)status.setText(s);}

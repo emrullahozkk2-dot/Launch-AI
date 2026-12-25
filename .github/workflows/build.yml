@@ -55,6 +55,10 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/realtime-tests" app/src/main/java/com/emo/launchai/RealtimeStatus.java app/src/main/java/com/emo/launchai/OpenAIStatus.java app/src/main/java/com/emo/launchai/PlaybackPcm.java tools/RealtimeStatusTest.java
           java -cp "$RUNNER_TEMP/realtime-tests" com.emo.launchai.RealtimeStatusTest
+      - name: Gemini ve Groq saglayici testleri
+        run: |
+          javac -d "$RUNNER_TEMP/provider-tests" app/src/main/java/com/emo/launchai/ProviderStatus.java tools/ProviderStatusTest.java
+          java -cp "$RUNNER_TEMP/provider-tests" com.emo.launchai.ProviderStatusTest
       - run: gradle assembleDebug
       - name: Imzali APK icinden modeli kur ve dogrula
         run: |
