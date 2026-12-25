@@ -28,13 +28,14 @@ import java.util.Locale;
 /** Internetsiz Türkçe ses tanıma ile "Hey Cudi" bekleyen sürekli servis. */
 public class VoiceService extends Service implements RecognitionListener {
     static final String MODEL_NAME = "vosk-tr-0.3-verified-v54";
-    static final int STATUS_VERSION = 25;
+    static final int STATUS_VERSION = 26;
     static final long SESSION_MS = 10 * 60 * 1000L;
     static VoiceService instance;
     static volatile float micLevel;
     private volatile boolean paused;
     private volatile LiveVoice realtime;
     private boolean realtimeTried;
+    private long lastRoutedAt;private String lastRouted="";private boolean lastRoutedCloud;
     private long manualUntil;
     static void refreshGate(){VoiceService s=instance;if(s!=null&&s.speech!=null)s.speech.nearVoice=s.getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("near_voice",true);}
     static void touchWake(){VoiceService s=instance;if(s==null)return;if(s.speech==null){Reader.eye(Reader.LOAD);return;}s.manualUntil=SystemClock.elapsedRealtime()+15000;s.handle("hey asistan");}
@@ -67,6 +68,7 @@ public class VoiceService extends Service implements RecognitionListener {
                 public void failed(String reason){if(current()){closeLive();getSharedPreferences("launchai",MODE_PRIVATE).edit().putString("last_api_error",reason).apply();report(reason+" Vosk ile devam ediliyor.");Reader.eye(Reader.LISTEN);if(reason.startsWith("RT-401")||reason.startsWith("Gemini 401")||reason.startsWith("Gemini 403"))Reader.say(ProviderStatus.label(provider)+" anahtarı kabul edilmedi. Ayarlardan yeni anahtar kaydet. Yerel komutlar kullanılabilir.");else if(!connected&&!initial.trim().isEmpty())Reader.command(initial);else Reader.say(reason+" Yerel sesle devam ediyorum.");}}
                 public void state(int state){if(current()&&!Reader.isTalking())Reader.eye(state);}
                 public void heard(String text){if(current()){activate();Reader.caption("Duydum: "+text);}}
+                public void completedSpeech(String text){if(current())handle(text,true);}
                 public String tool(String action,String question){Reader r=Reader.instance;return current()&&r!=null?r.liveTool(action,question):"Ekran okuyucu bağlı değil.";}
                 public void answer(String text){if(current()){activate();Reader r=Reader.instance;if(r!=null)r.liveAnswer(text);}}
                 public void silentAnswer(String text){if(current()){activate();Reader.say(text);}}
@@ -213,7 +215,7 @@ public class VoiceService extends Service implements RecognitionListener {
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("Model klasörü oluşturulamadı.");
             File md = new File(dir, MODEL_NAME);
             Reader.eye(Reader.LOAD);
-            report("v0.9.1 — APK içindeki 13 Türkçe model dosyası kontrol ediliyor...");
+            report("v1.0.0 — APK içindeki 13 Türkçe model dosyası kontrol ediliyor...");
             java.util.List<VoiceModelStore.Entry> entries = VoiceModelStore.manifest(path -> getAssets().open(path));
             if (!repair && VoiceModelStore.verified(md, entries, this::ensureRunning)) {
                 try {
@@ -246,7 +248,7 @@ public class VoiceService extends Service implements RecognitionListener {
                 if (!speech.startListening(this)) throw new IOException("Mikrofon dinlemesi başlatılamadı.");
             }
             Reader.eye(Reader.IDLE);
-            report("v0.9.1 — Vosk Türkçe hazır. Hey Asistan de. Yankı engelleme: "+(speech.echoCancellation?"açık":"yazılım filtresi"));
+            report("v1.0.0 — Vosk Türkçe hazır. Hey Asistan de. Yankı engelleme: "+(speech.echoCancellation?"açık":"yazılım filtresi"));
             // Remove only the previous model after the new recognizer is running.
             VoiceModelStore.deleteTree(new File(dir, "vosk-model-small-tr-0.3"));
         } catch (Exception | LinkageError e) {
@@ -256,7 +258,7 @@ public class VoiceService extends Service implements RecognitionListener {
             if (!destroyed && instance == this) {
                 Reader.eye(Reader.ERR);
                 String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                report("v0.9.1 ses hatası (" + phase + "): " + detail +
+                report("v1.0.0 ses hatası (" + phase + "): " + detail +
                     ". Ses modelini onar seçeneğini dene.");
             }
         }
@@ -300,7 +302,8 @@ public class VoiceService extends Service implements RecognitionListener {
     private boolean interruptedTurn;
     private String lastPartial = "";
     private int partialVotes;
-    void handle(String text) {
+    void handle(String text){handle(text,false);}
+    void handle(String text,boolean cloud) {
         if(paused)return;
         String rest=VoiceCommands.afterWake(text);
         if(rest==null&&!isAwake())return;
@@ -308,6 +311,13 @@ public class VoiceService extends Service implements RecognitionListener {
         if(Reader.instance==null){report("Android ekran okuyucu servisi bağlı değil. Ayarlar > Erişilebilirlik > Launch AI ekran okuyucu aç.");Toast.makeText(this,"Ekran okuyucuyu aç.",Toast.LENGTH_LONG).show();return;}
         String command=rest==null?text:rest;
         String action=FaultSession.readRequest(command)?"read_faults":VoiceCommands.localAction(command);
+        if(cloud&&action.isEmpty()&&!VoiceCommands.explicitNavigation(command))return;
+        if(!action.isEmpty()||VoiceCommands.explicitNavigation(command)){
+            String identity=action.isEmpty()?VoiceCommands.fold(command):action.equals("open_app")?action+":"+VoiceCommands.appTarget(command):action;
+            long now=SystemClock.elapsedRealtime();
+            if(lastRoutedCloud!=cloud&&identity.equals(lastRouted)&&now-lastRoutedAt<3500)return;
+            lastRouted=identity;lastRoutedCloud=cloud;lastRoutedAt=now;
+        }
         boolean wasInterrupt=interruptedTurn||Reader.isTalking()||liveBusy();
         if(Reader.isTalking()&&!SpeechTurn.interrupt(command,Reader.spokenText()))return;
         if(wasInterrupt&&VoiceCommands.fold(command).matches("(dur|bekle|sus|bir dakika|dinle|yeter)")){

@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class RealtimeVoice implements LiveVoice {
     interface Listener {
         void ready(); void failed(String reason); void state(int state); void heard(String text);
-        String tool(String action,String question); void answer(String text); default void silentAnswer(String text){answer(text);} void sleep();
+        String tool(String action,String question); void answer(String text); default void silentAnswer(String text){answer(text);} default void completedSpeech(String text){} void sleep();
     }
     private final Listener listener;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -38,7 +38,7 @@ final class RealtimeVoice implements LiveVoice {
     private volatile AudioTrack track;
     private Thread player;
     private final String initial;
-    static final String SYSTEM="Sen Cudi, Emrullah'ın Türkçe otomotiv asistanısın. Doğal, kısa ve sakin konuş. "
+    static final String SYSTEM="Sen Cudi, Emrullah'ın Türkçe otomotiv asistanısın. Türkçe, hafif robotik, anlaşılır ve sakin konuş. Normal genel sohbet ve teknik eğitim sorularını da yanıtla. "
         +"Kullanıcı bir kez uyandırınca sohbet sürer. Araç, marka, model, motor ve hata kodlarını bu oturumda hatırla. "
         +"Ekranla ilgili bilgi sorularında launch_screen aracını kullan. Launch açma, yerel tanılama, geri ve ana ekran gibi komutlar cihazda yerel olarak işlenir; işlem başarısı veya erişim izni hakkında tahminde bulunma. Hata okuma için ilgili aracı kullan. "
         +"Hata listesini yorumlamadan önce oku ve hangi hata ile ilgili bilgi istediğini sor. Seçilen hata için anlam, olası nedenler, güvenli testler anlat. "
@@ -125,7 +125,7 @@ final class RealtimeVoice implements LiveVoice {
                 queue.offer(new Chunk(chunk,generation.get()));
                 playing=true;state(Reader.SPEAK);break;
             case "conversation.item.input_audio_transcription.completed":
-                String heard=e.optString("transcript");main.post(()->{if(!closed)listener.heard(heard);});break;
+                String heard=e.optString("transcript");main.post(()->{if(!closed&&!muted){listener.heard(heard);listener.completedSpeech(heard);}});break;
             case "response.output_audio_transcript.done":
                 String answer=e.optString("transcript");if(!dropAudio&&!answer.isEmpty())main.post(()->{if(!closed)listener.answer(answer);});break;
             case "response.function_call_arguments.done":
@@ -185,12 +185,12 @@ final class RealtimeVoice implements LiveVoice {
                 if(t!=null){try{t.release();}catch(Exception ignored){}t=null;}
             }
             if(t==null)throw new IllegalStateException("AudioTrack");
-            track=t;PlaybackPcm resample=new PlaybackPcm(playbackRate);audioReady=true;maybeReady();
+            track=t;RobotPcm robot=new RobotPcm();PlaybackPcm resample=new PlaybackPcm(playbackRate);audioReady=true;maybeReady();
             while(!closed){
                 Chunk c=queue.poll(70,TimeUnit.MILLISECONDS);
                 if(c==null){if(playing&&!busy&&t.getPlaybackHeadPosition()>=framesWritten){playing=false;state(Reader.LISTEN);}continue;}
                 queuedBytes.updateAndGet(v->Math.max(0,v-c.data.length));
-                byte[] audio=resample.convert(c.data);
+                byte[] audio=resample.convert(robot.apply(c.data));
                 for(int pos=0;pos<audio.length&&!closed&&generation.get()==c.gen;){
                     int n=t.write(audio,pos,Math.min(960,audio.length-pos),AudioTrack.WRITE_NON_BLOCKING);
                     if(n<0)throw new IllegalStateException();

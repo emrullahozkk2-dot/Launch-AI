@@ -67,6 +67,10 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/menu-tests" app/src/main/java/com/emo/launchai/VoiceCommands.java app/src/main/java/com/emo/launchai/MenuPolicy.java app/src/main/java/com/emo/launchai/ProviderStatus.java tools/MenuPolicyTest.java
           java -cp "$RUNNER_TEMP/menu-tests" com.emo.launchai.MenuPolicyTest
+      - name: Komut yonlendirme ve robotik ses testleri
+        run: |
+          javac -d "$RUNNER_TEMP/route-tests" app/src/main/java/com/emo/launchai/VoiceCommands.java app/src/main/java/com/emo/launchai/RobotPcm.java tools/CommandRouterTest.java
+          java -cp "$RUNNER_TEMP/route-tests" com.emo.launchai.CommandRouterTest
       - run: gradle assembleDebug
       - name: Imzali APK icinden modeli kur ve dogrula
         run: |

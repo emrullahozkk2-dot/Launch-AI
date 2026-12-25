@@ -23,7 +23,7 @@ final class GeminiVoice implements LiveVoice {
     private volatile boolean testOnly,turnAudio;
     private final String initial;
     private final Thread player;
-    private final StringBuffer transcript=new StringBuffer();
+    private final StringBuffer transcript=new StringBuffer(),inputTranscript=new StringBuffer();
     private final java.util.Set<String> cancelled=java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     GeminiVoice(String key,String initial,RealtimeVoice.Listener listener,boolean testOnly){
         this.listener=listener;this.initial=initial;this.testOnly=testOnly;
@@ -88,7 +88,10 @@ final class GeminiVoice implements LiveVoice {
         JSONObject sc=e.optJSONObject("serverContent");if(sc==null)return;
         if(sc.optBoolean("interrupted")){interrupt(false);drop=false;state(Reader.LISTEN);}
         JSONObject input=sc.optJSONObject("inputTranscription");
-        if(input!=null){String text=input.optString("text");if(!text.trim().isEmpty())main.post(()->{if(!closed)listener.heard(text);});}
+        if(input!=null&&!muted){
+            String text=input.optString("text");if(!text.trim().isEmpty()){if(text.startsWith(inputTranscript.toString())){inputTranscript.setLength(0);}inputTranscript.append(text);main.post(()->{if(!closed)listener.heard(text);});}
+            if(input.optBoolean("finished"))completeInput();
+        }
         JSONObject output=sc.optJSONObject("outputTranscription");
         if(output!=null&&!drop&&!muted)transcript.append(output.optString("text"));
         JSONObject turn=sc.optJSONObject("modelTurn");
@@ -106,12 +109,14 @@ final class GeminiVoice implements LiveVoice {
             }
         }
         if(sc.optBoolean("turnComplete")){
+            if(!muted)completeInput();else inputTranscript.setLength(0);
             String answer=transcript.toString().trim();transcript.setLength(0);
             boolean hadAudio=turnAudio;turnAudio=false;
             if(!drop&&!muted&&!answer.isEmpty())main.post(()->{if(!closed){if(hadAudio)listener.answer(answer);else listener.silentAnswer(answer);}});
             busy=false;drop=false;if(!playing)state(Reader.LISTEN);
         }
     }
+    private void completeInput(){String text=inputTranscript.toString().trim();inputTranscript.setLength(0);if(!text.isEmpty())main.post(()->{if(!closed&&!muted)listener.completedSpeech(text);});}
     private void state(int s){main.post(()->{if(!closed)listener.state(s);});}
     public boolean isBusy(){return playing||busy;}
     public void localSpeech(boolean active){
@@ -121,7 +126,7 @@ final class GeminiVoice implements LiveVoice {
         else drop=false;
     }
     public synchronized void interrupt(boolean cancel){
-        drop=cancel;turnAudio=false;generation.incrementAndGet();queue.clear();queuedBytes.set(0);transcript.setLength(0);
+        drop=cancel;turnAudio=false;if(cancel)inputTranscript.setLength(0);generation.incrementAndGet();queue.clear();queuedBytes.set(0);transcript.setLength(0);
         AudioTrack t=track;if(t!=null)try{t.pause();t.flush();t.play();}catch(Exception ignored){}
         playing=false;busy=false;
     }
@@ -141,7 +146,7 @@ final class GeminiVoice implements LiveVoice {
                 if(t!=null){try{t.release();}catch(Exception ignored){}t=null;}
             }
             if(t==null)throw new IllegalStateException("AudioTrack");
-            track=t;PlaybackPcm resample=new PlaybackPcm(rate);audioReady=true;maybeReady();
+            track=t;RobotPcm robot=new RobotPcm();PlaybackPcm resample=new PlaybackPcm(rate);audioReady=true;maybeReady();
             int gen=generation.get();int frames=0;int origin=t.getPlaybackHeadPosition();
             while(!closed){
                 if(gen!=generation.get()){gen=generation.get();frames=0;origin=t.getPlaybackHeadPosition();resample=new PlaybackPcm(rate);}
@@ -150,7 +155,7 @@ final class GeminiVoice implements LiveVoice {
                 queuedBytes.updateAndGet(v->Math.max(0,v-c.data.length));
                 if(c.gen!=generation.get())continue;
                 if(gen!=c.gen){gen=c.gen;frames=0;origin=t.getPlaybackHeadPosition();resample=new PlaybackPcm(rate);}
-                byte[] audio=resample.convert(c.data);
+                byte[] audio=resample.convert(robot.apply(c.data));
                 for(int pos=0;pos<audio.length&&!closed&&gen==generation.get();){
                     int n=t.write(audio,pos,Math.min(960,audio.length-pos),AudioTrack.WRITE_NON_BLOCKING);
                     if(n<0)throw new IllegalStateException();

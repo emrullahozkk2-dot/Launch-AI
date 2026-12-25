@@ -27,7 +27,7 @@ final class CloudSpeech {
                 if(!ProviderStatus.GEMINI.equals(Providers.selected(context)))throw new IOException("Türkçe cihaz ses motoru hazır değil. Gemini veya Türkçe TTS kur.");
                 String key=Providers.key(context,ProviderStatus.GEMINI);
                 if(!ProviderStatus.validKey(ProviderStatus.GEMINI,key))throw new IOException("Gemini anahtarı yok.");
-                JSONObject body=obj("contents",new JSONArray().put(obj("parts",new JSONArray().put(obj("text",text,"speechMetadata",obj("style","calm, clear, slow Turkish speech"))))),
+                JSONObject body=obj("contents",new JSONArray().put(obj("parts",new JSONArray().put(obj("text",text,"speechMetadata",obj("style","calm, clear, slightly robotic, low-pitched Turkish speech"))))),
                     "generationConfig",obj("responseModalities",new JSONArray().put("AUDIO"),"speechConfig",obj("voiceConfig",obj("prebuiltVoiceConfig",obj("voiceName","Kore")))));
                 conn=(HttpURLConnection)new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent").openConnection();
                 conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(12000);conn.setReadTimeout(60000);conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setRequestProperty("x-goog-api-key",key);conn.setRequestProperty("Content-Type","application/json");
@@ -41,7 +41,7 @@ final class CloudSpeech {
                 file=File.createTempFile("cudi-speech-",".wav",context.getCacheDir());
                 try(FileOutputStream out=new FileOutputStream(file)){
                     if(bytes[0]=='R'&&bytes[1]=='I'&&bytes[2]=='F'&&bytes[3]=='F')out.write(bytes);
-                    else if(mime.toLowerCase(java.util.Locale.ROOT).contains("pcm")||mime.toLowerCase(java.util.Locale.ROOT).contains("l16")){writeWav(out,bytes);}
+                    else if(mime.toLowerCase(java.util.Locale.ROOT).contains("pcm")||mime.toLowerCase(java.util.Locale.ROOT).contains("l16")){writeWav(out,new RobotPcm().apply(bytes));}
                     else throw new IOException();
                 }
             }catch(Exception e){if(error==null)error="Türkçe ses üretilemedi. Gemini TTS erişimini, kotayı ve medya sesini kontrol et.";if(file!=null)file.delete();file=null;}

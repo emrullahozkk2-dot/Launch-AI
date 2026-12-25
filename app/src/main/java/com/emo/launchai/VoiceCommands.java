@@ -27,18 +27,29 @@ final class VoiceCommands {
     }
 
     static String localAction(String raw){
-        String t=fold(raw);
+        String t=fold(raw).replaceFirst("^(?:lutfen |cudi |asistan )","").replaceFirst(" lutfen$","");
         if(sleepCommand(raw))return "sleep";
         if(localDiagnosis(raw))return "local_diagnosis";
-        if(t.matches("(?:geri|geri git|geri don)"))return "back";
-        if(t.matches("ana ekran(?:a (?:git|don))?"))return "home";
-        if(t.matches(".*\\b(?:launch|lanc|lunch|lonc|launc|layn)\\b.*\\b(?:ac|baslat|calistir)\\b.*"))return "open_launch";
-        if(t.matches(".*\\b(?:hata|ariza|dtc) (?:kodlarini|kodlari|kodunu|kodu|listesini|listesi)? ?(?:oku|goster|listele)\\b.*"))return "read_faults";
+        if(t.matches("(?:geri|geri (?:git|don|gec|cik)|bir geri|onceki ekrana (?:git|don|gec))"))return "back";
+        if(t.matches("(?:(?:tablet|telefon|android|cihaz) )?ana ekran(?:a|ina|i|ini)?(?: (?:git|don|gec|ac|goster|cik|getir|gecelim|donelim))?")||t.matches("(?:anasayfa|ana sayfa)(?:ya|yi)?(?: (?:git|don|gec|ac|goster))?")||t.matches("home(?: screen)?"))return "home";
+        if(t.matches(".*\\b(?:launch|lanc|lunch|lonc|launc|layn|x431|x 431)\\b.*\\b(?:ac|baslat|calistir|gir)\\b.*"))return "open_launch";
+        if(t.matches(".*\\b(?:canli veri(?:ler|leri|lerini|ye|lere)?|live data|data stream)\\b.*\\b(?:oku|goster|yorumla|analiz et|incele|degerlendir|acikla)\\b.*"))return "live_data";
+        if(t.matches(".*\\b(?:hata|ariza|dtc) (?:kodlarini|kodlari|kodunu|kodu|listesini|listesi)? ?(?:oku|goster|listele)\\b.*")||t.matches(".*\\b(?:hatalari|arizalari|kodlari) (?:oku|listele)\\b.*"))return "read_faults";
+        if(t.matches("(?:ekran|ekrani|ekrandakileri|ekrandaki her seyi|ana ekranda her seyi|ekranda her seyi|ana ekran|ana ekrani|bu ekrani|su anki ekrani)(?: (?:oku|goster|incele|anlat|analiz et|kontrol et|gorusunu soyle))")||t.matches(".*\\b(?:ekranda ne var|ekranda ne yaziyor|ekranda ne goruyorsun|ekrani gor|ekrani tara|bu ekranda ne var)\\b.*"))return "read_screen";
+        if(!appTarget(raw).isEmpty())return "open_app";
         return "";
+    }
+    static String appTarget(String raw){
+        String t=fold(raw).replaceFirst("^(?:lutfen |cudi |asistan |bana )","").replaceFirst(" lutfen$","");
+        if(t.matches(".*\\b(nedir|neden|nasil|ne demek|acikla|hata|ariza|canli veri|kodlama|sil|sifirla|programla|menu|menusu|ekran|tani|tanilama)\\b.*"))return "";
+        String candidate=t.replaceFirst("^(?:ac|baslat|calistir) +","").replaceFirst(" +(ac|baslat|calistir|acar misin|acabilir misin)$","");
+        if(candidate.equals(t)||candidate.isEmpty())return "";
+        candidate=candidate.replaceFirst(" (?:uygulamasini|programini|uygulamayi|programi|uygulama|program)$","");
+        return candidate.length()<=80?candidate:"";
     }
     static boolean explicitNavigation(String raw){
         String t=fold(raw);
-        return !t.matches(".*\\b(nedir|neden|nasil|ne demek|acikla)\\b.*") && t.matches(".*\\b(ac|gir|sec|git|goster|baslat|girelim|acalim)\\b.*");
+        return !t.matches(".*\\b(nedir|neden|nasil|ne demek|acikla)\\b.*") && t.matches(".*\\b(ac|gir|sec|git|gec|don|goster|baslat|calistir|girelim|acalim)\\b.*");
     }
     static boolean localDiagnosis(String raw) {
         String t = fold(raw);
