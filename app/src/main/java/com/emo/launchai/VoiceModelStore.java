@@ -8,12 +8,22 @@ import java.util.zip.ZipInputStream;
 final class VoiceModelStore {
     interface Check { void run() throws IOException; }
 
+    private static boolean present(File root, String path) {
+        File f = new File(root, path);
+        return f.isFile() && f.canRead() && f.length() > 0;
+    }
+
     static boolean looksComplete(File model) {
-        File acoustic = new File(model, "am/final.mdl");
-        File graph = new File(model, "graph");
-        File conf = new File(model, "conf");
-        return acoustic.isFile() && acoustic.canRead() && acoustic.length() > 0 &&
-            conf.isDirectory() && graph.isDirectory() && graph.list() != null && graph.list().length > 0;
+        // Vosk supports both the original flat v1 layout (Turkish 0.3)
+        // and the newer v2 layout. Do not rename or reorganize upstream files.
+        boolean legacy = present(model, "final.mdl") && present(model, "mfcc.conf") &&
+            (present(model, "HCLG.fst") || (present(model, "HCLr.fst") &&
+            present(model, "Gr.fst") && present(model, "disambig_tid.int")));
+        boolean modern = present(model, "am/final.mdl") && present(model, "conf/model.conf") &&
+            present(model, "conf/mfcc.conf") &&
+            (present(model, "graph/HCLG.fst") || (present(model, "graph/HCLr.fst") &&
+            present(model, "graph/Gr.fst") && present(model, "graph/disambig_tid.int")));
+        return legacy || modern;
     }
 
     static void extract(File archive, File destination, Check check) throws IOException {

@@ -24,6 +24,8 @@ import org.vosk.android.SpeechService;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.security.MessageDigest;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,6 +41,7 @@ import java.util.zip.ZipInputStream;
 public class VoiceService extends Service implements RecognitionListener {
     static final String MODEL_NAME = "vosk-model-small-tr-0.3";
     static final String MODEL_URL = "https://alphacephei.com/vosk/models/" + MODEL_NAME + ".zip";
+    static final String MODEL_SHA256 = "8c8d07cec1bce31add14967c16891c84152cdf76d391e33c08278119b9ea96e5";
     static final long SESSION_MS = 10 * 60 * 1000L;
     static VoiceService instance;
     private volatile boolean paused;
@@ -184,15 +187,15 @@ public class VoiceService extends Service implements RecognitionListener {
                 try {
                     opened = new Model(md.getAbsolutePath());
                 } catch (Exception cachedError) {
-                    report("Önceki ses modeli açılamadı. Yeniden indiriliyor...");
+                    report("Önceki ses modeli açılamadı. APK içindeki model yeniden kuruluyor...");
                 }
             }
             if (opened == null) {
                 ensureRunning();
-                phase = "model indirme / onarım";
+                phase = "model kurulumu / onarım";
                 if (dir.getUsableSpace() > 0 && dir.getUsableSpace() < 150L * 1024 * 1024)
                     throw new IOException("Ses modelini onarmak için en az 150 MB boş alan gerekli.");
-                download(dir);
+                installModel(dir);
                 ensureRunning();
                 phase = "yeni model yükleme";
                 report("Türkçe ses modeli yükleniyor...");
@@ -218,12 +221,12 @@ public class VoiceService extends Service implements RecognitionListener {
                 Reader.eye(Reader.ERR);
                 String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 report("Ses hatası (" + phase + "): " + detail +
-                    ". Wi-Fi'ye bağlanıp Ses modelini onar seçeneğini dene.");
+                    ". Ses modelini onar seçeneğini dene.");
             }
         }
     }
 
-    void download(File dir) throws Exception {
+    void installModel(File dir) throws Exception {
         File zip = File.createTempFile("cudi-model-", ".part", dir);
         File tmp = File.createTempFile("cudi-extract-", ".tmp", dir);
         if (!tmp.delete() || !tmp.mkdirs()) {
@@ -232,18 +235,34 @@ public class VoiceService extends Service implements RecognitionListener {
         }
         HttpURLConnection c = null;
         try {
-            report("Türkçe ses modeli indiriliyor...");
-            c = (HttpURLConnection) new URL(MODEL_URL).openConnection();
-            c.setConnectTimeout(20000);
-            c.setReadTimeout(60000);
-            c.setInstanceFollowRedirects(true);
-            if (c.getResponseCode() != HttpURLConnection.HTTP_OK)
-                throw new IOException("Model indirme HTTP " + c.getResponseCode());
-            long total = c.getContentLengthLong();
+            InputStream bundled = null;
+            try {
+                bundled = getAssets().open("vosk/" + MODEL_NAME + ".zip");
+            } catch (FileNotFoundException missing) {
+                // Source-only developer builds may omit the bundled asset.
+            }
+            long total;
+            InputStream source;
+            if (bundled != null) {
+                report("APK içindeki Türkçe ses modeli hazırlanıyor (internet gerekmez)...");
+                total = 36855784L;
+                source = bundled;
+            } else {
+                report("Türkçe ses modeli resmi sunucudan indiriliyor...");
+                c = (HttpURLConnection) new URL(MODEL_URL).openConnection();
+                c.setConnectTimeout(20000);
+                c.setReadTimeout(60000);
+                c.setInstanceFollowRedirects(true);
+                if (c.getResponseCode() != HttpURLConnection.HTTP_OK)
+                    throw new IOException("Model indirme HTTP " + c.getResponseCode());
+                total = c.getContentLengthLong();
+                source = c.getInputStream();
+            }
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] buf = new byte[65536];
             long got = 0;
             int last = -1;
-            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(zip)) {
+            try (InputStream in = source; FileOutputStream out = new FileOutputStream(zip)) {
                 int n;
                 while ((n = in.read(buf)) != -1) {
                     ensureRunning();
@@ -251,24 +270,29 @@ public class VoiceService extends Service implements RecognitionListener {
                     got += n;
                     if (got > 100L * 1024 * 1024) throw new IOException("Model dosyası beklenenden büyük.");
                     out.write(buf, 0, n);
+                    digest.update(buf, 0, n);
                     if (total > 0) {
                         int pct = (int) (got * 100 / total);
                         if (pct / 10 != last) {
                             last = pct / 10;
-                            report("Türkçe ses modeli indiriliyor %" + Math.min(pct, 100));
+                            report("Türkçe ses modeli hazırlanıyor %" + Math.min(pct, 100));
                         }
                     }
                 }
             }
-            if (got == 0 || (total > 0 && got != total))
-                throw new IOException("Model indirmesi yarıda kaldı.");
+            if (got != 36855784L || (total > 0 && got != total))
+                throw new IOException("Model dosyası eksik.");
+            StringBuilder hex = new StringBuilder();
+            for (byte x : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", x & 0xff));
+            if (!MODEL_SHA256.equals(hex.toString()))
+                throw new IOException("Model SHA-256 doğrulaması başarısız.");
             ensureRunning();
             report("Model arşivi doğrulanıyor ve açılıyor...");
             VoiceModelStore.extract(zip, tmp, this::ensureRunning);
 
             File extracted = new File(tmp, MODEL_NAME);
             if (!VoiceModelStore.looksComplete(extracted))
-                throw new IOException("İndirilen model eksik veya geçersiz.");
+                throw new IOException("Türkçe model arşivinde gerekli dosyalar eksik.");
             synchronized (this) {
                 ensureRunning();
                 VoiceModelStore.install(extracted, new File(dir, MODEL_NAME));

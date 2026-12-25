@@ -1,0 +1,5 @@
+Vosk Turkish speech recognition model: vosk-model-small-tr-0.3
+Original model distributed by Alpha Cephei / Vosk:
+https://alphacephei.com/vosk/models
+https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip
+Licensed under Apache License, Version 2.0. Model archive is unmodified.
