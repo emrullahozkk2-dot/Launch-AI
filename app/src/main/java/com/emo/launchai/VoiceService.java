@@ -69,6 +69,7 @@ public class VoiceService extends Service implements RecognitionListener {
                 public void state(int state){if(current()&&!Reader.isTalking())Reader.eye(state);}
                 public void heard(String text){if(current()){activate();Reader.caption("Duydum: "+text);}}
                 public void completedSpeech(String text){if(current())handle(text,true);}
+                public boolean deviceCommand(String text){if(!current())return true;boolean local=CommandGate.deviceIntent(text);if(local)handle(text,true);return local;}
                 public String tool(String action,String question){Reader r=Reader.instance;return current()&&r!=null?r.liveTool(action,question):"Ekran okuyucu bağlı değil.";}
                 public void answer(String text){if(current()){activate();Reader r=Reader.instance;if(r!=null)r.liveAnswer(text);}}
                 public void silentAnswer(String text){if(current()){activate();Reader.say(text);}}
@@ -332,7 +333,8 @@ public class VoiceService extends Service implements RecognitionListener {
         if(!action.isEmpty()||VoiceCommands.explicitNavigation(command)||VoiceCommands.fold(command).matches(".*\\b(ekran izin testi|ekran erisim testi|ekrani kontrol et)\\b.*")){
             if(wasInterrupt)Reader.interruptNow();
             if(realtime!=null)realtime.localSpeech(true);
-            Reader.eye(Reader.THINK);Reader.command(command);return;
+            getSharedPreferences("launchai",MODE_PRIVATE).edit().putString("last_voice_command",command+" • "+(cloud?"bulut dökümü":"yerel Vosk")).apply();
+            Reader.eye(Reader.THINK);Reader.command(command,cloud?"cloud":"vosk");return;
         }
         if(realtime!=null&&!Reader.isTalking()&&!interruptedTurn)return;
         if(Reader.isTalking())Reader.interruptNow();

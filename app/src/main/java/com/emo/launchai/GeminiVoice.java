@@ -43,7 +43,7 @@ final class GeminiVoice implements LiveVoice {
     private static String httpReason(Response r){try{return Providers.googleReason(new JSONObject(r.peekBody(32768).string()));}catch(Exception ignored){return "";}}
     private void configure(){
         JSONObject tool=obj("name","launch_screen","description","Kullanıcı isteğiyle Launch ekranını oku, hata şemasını göster veya güvenli navigasyon yap. Navigasyon ve hata okuma sonucu yerel sesle verilir; sesle tekrar etme.",
-            "parameters",obj("type","OBJECT","properties",obj("action",obj("type","STRING","enum",new JSONArray(java.util.Arrays.asList("screen","fault","obd_report","open_launch","local_diagnosis","read_faults","back","home","sleep"))),"question",obj("type","STRING")),"required",new JSONArray(java.util.Arrays.asList("action","question"))));
+            "parameters",obj("type","OBJECT","properties",obj("action",obj("type","STRING","enum",new JSONArray(java.util.Arrays.asList("screen","fault","obd_report","navigate","scroll","open_launch","local_diagnosis","read_faults","back","home","sleep"))),"question",obj("type","STRING")),"required",new JSONArray(java.util.Arrays.asList("action","question"))));
         send(obj("setup",obj("model","models/"+ProviderStatus.LIVE_MODEL,
             "generationConfig",obj("responseModalities",new JSONArray().put("AUDIO")),
             "systemInstruction",obj("parts",new JSONArray().put(obj("text",RealtimeVoice.SYSTEM))),

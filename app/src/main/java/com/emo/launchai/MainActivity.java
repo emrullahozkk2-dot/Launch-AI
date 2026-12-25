@@ -21,7 +21,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);setVolumeControlStream(AudioManager.STREAM_MUSIC);buildHome();
  LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(dp(18),dp(12),dp(18),dp(24));
  settingsPage=new ScrollView(this);settingsPage.setBackgroundColor(0xff101b26);settingsPage.addView(l);root.addView(settingsPage,new FrameLayout.LayoutParams(-1,-1));settingsPage.setVisibility(View.GONE);
- button(l,"‹  Ana ekrana dön",()->showSettings(false));TextView version=new TextView(this);version.setText("CUDİ AI · Ayarlar · v1.1.0");version.setTextSize(22);l.addView(version);
+ button(l,"‹  Ana ekrana dön",()->showSettings(false));TextView version=new TextView(this);version.setText("CUDİ AI · Ayarlar · v1.2.0");version.setTextSize(22);l.addView(version);
  status=new TextView(this);status.setText("Vosk Türkçe — asistanı başlat.");l.addView(status);
  tts=new TextToSpeech(this,s->{if(s==TextToSpeech.SUCCESS){ready=tts.setLanguage(new Locale("tr","TR"))>=TextToSpeech.LANG_AVAILABLE;tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());}});
  Switch quiet=new Switch(this);quiet.setText("Yakın ses filtresi (ortam sesini azalt)");quiet.setChecked(getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("near_voice",true));l.addView(quiet);quiet.setOnCheckedChangeListener((v,on)->{getSharedPreferences("launchai",MODE_PRIVATE).edit().putBoolean("near_voice",on).apply();VoiceService.refreshGate();});
@@ -31,6 +31,11 @@ public class MainActivity extends Activity {
  button(l,"Medya ses seviyesi",()->{AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);am.adjustStreamVolume(AudioManager.STREAM_MUSIC,AudioManager.ADJUST_SAME,AudioManager.FLAG_SHOW_UI);});
  button(l,"Ekran okuyucu ayarları",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
  button(l,"Launch X431 uygulamasını seç ve aç",()->openLaunch());
+ Switch screenControl=new Switch(this);screenControl.setText("Sesli ekran kontrolü ve yerel Launch izleme");screenControl.setChecked(getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("screen_control",true));l.addView(screenControl);screenControl.setOnCheckedChangeListener((v,on)->{getSharedPreferences("launchai",MODE_PRIVATE).edit().putBoolean("screen_control",on).apply();if(!on){Reader.interruptNow();stopService(new Intent(this,ScreenCaptureService.class));}});
+ Switch localOcr=new Switch(this);localOcr.setText("Metinsiz Launch ekranlarında cihazda yazı tanıma (OCR)");localOcr.setChecked(getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("local_screen_ocr",true));l.addView(localOcr);localOcr.setOnCheckedChangeListener((v,on)->getSharedPreferences("launchai",MODE_PRIVATE).edit().putBoolean("local_screen_ocr",on).apply());
+ button(l,"Android 10 ekran izleme iznini ver",()->requestScreenCapture());
+ button(l,"Ekran paylaşımını durdur",()->{stopService(new Intent(this,ScreenCaptureService.class));Reader.interruptNow();status.setText("Ekran paylaşımı durduruldu.");});
+ button(l,"Ses / ekran / API tanı raporu",()->{SharedPreferences p=getSharedPreferences("launchai",MODE_PRIVATE);String report="Android "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\nSağlayıcı: "+Providers.selected(this)+"\nOpenAI modeli: "+p.getString("openai_model",OpenAIClient.DEFAULT_MODEL)+"\nLaunch: "+LaunchTarget.selected(this)+"\nEkran okuyucu: "+(Reader.instance!=null?"bağlı":"bağlı değil")+"\nEkran paylaşımı: "+p.getString("screen_capture_status","Henüz açılmadı")+"\nSon komut: "+p.getString("last_voice_command","Yok")+"\nEkran: "+p.getString("screen_control_status","Henüz denenmedi")+"\nAPI: "+p.getString("last_api_error","Hata kaydı yok");new AlertDialog.Builder(this).setTitle("Cudi tanı raporu").setMessage(report).setPositiveButton("Kapat",null).setNeutralButton("Kopyala",(d,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Cudi tanı",report))).show();});
  button(l,"Bluetooth ELM327 adaptörünü seç",()->selectElm());
  button(l,"ELM327 motor taraması",()->{if(Reader.instance!=null)Reader.command("aracı tara");else status.setText("Önce ekran okuyucu servisini aç.");});
  button(l,"Son OBD raporunu göster",()->{try{java.io.File f=new java.io.File(getFilesDir(),"obd-report.txt");if(!f.exists()){status.setText("Henüz rapor yok.");return;}java.io.FileInputStream in=new java.io.FileInputStream(f);String report=Reader.readAll(in);new AlertDialog.Builder(this).setTitle("Son OBD raporu • cihazda saklanır").setMessage(report).setPositiveButton("Kapat",null).show();}catch(Exception e){status.setText("Rapor okunamadı.");}});
@@ -92,6 +97,7 @@ public class MainActivity extends Activity {
  button(l,"Parça fotoğrafı seç ve analiz et",()->{Intent i=new Intent(Intent.ACTION_GET_CONTENT);i.setType("image/*");try{startActivityForResult(i,70);}catch(Exception e){status.setText("Fotoğraf seçici bulunamadı.");}});
  button(l,"Kamerayla parça fotoğrafı çek",()->{Intent i=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);try{startActivityForResult(i,71);}catch(Exception e){status.setText("Kamera uygulaması bulunamadı.");}});
  
+ if(getIntent().getBooleanExtra("request_screen_capture",false)){getIntent().removeExtra("request_screen_capture");new Handler().postDelayed(()->requestScreenCapture(),300);}
  }
  final String[] providerIds={ProviderStatus.GEMINI,ProviderStatus.GROQ,ProviderStatus.OPENAI,ProviderStatus.ANTHROPIC,ProviderStatus.OFFLINE};
  Spinner providerSpinner;
@@ -170,8 +176,15 @@ public class MainActivity extends Activity {
  }
  void button(LinearLayout l,String s,Runnable r){Button b=new Button(this);b.setText(s);b.setOnClickListener(v->r.run());l.addView(b);}
  void say(String s){status.setText(s);if(Reader.instance!=null)Reader.say(s);else if(ready)tts.speak(s,TextToSpeech.QUEUE_FLUSH,null,"test");else status.setText("Türkçe ses motoru hazır değil. Ekran okuyucuyu aç ve Gemini sesini dene.");}
+ void requestScreenCapture(){
+   if(ScreenCaptureService.instance!=null){status.setText("Ekran paylaşımı zaten açık.");return;}
+   if(Build.VERSION.SDK_INT>=30){status.setText("Android 11+ için ekran okuyucunun görüntü alma yeteneği kullanılır. Ekran okuyucuyu etkinleştir.");return;}
+   try{android.media.projection.MediaProjectionManager manager=(android.media.projection.MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);startActivityForResult(manager.createScreenCaptureIntent(),92);}catch(Exception e){status.setText("Android ekran paylaşımı izni açılamadı.");}
+ }
+ @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(intent.getBooleanExtra("request_screen_capture",false)){intent.removeExtra("request_screen_capture");requestScreenCapture();}}
  @Override protected void onActivityResult(int request,int result,Intent data){
  super.onActivityResult(request,result,data);
+ if(request==92){if(result==RESULT_OK&&data!=null){Intent service=new Intent(this,ScreenCaptureService.class).putExtra("token",data);startForegroundService(service);status.setText("Yerel ekran kontrolü başlatılıyor...");}else{status.setText("Ekran paylaşımı onaylanmadı.");if(Reader.instance!=null)Reader.instance.screenCaptureDenied();}return;}
  if(result!=RESULT_OK||data==null||(request!=70&&request!=71))return;
  status.setText("Seçilen fotoğraf inceleniyor...");
  final String question=command.getText().toString();
@@ -198,7 +211,7 @@ public class MainActivity extends Activity {
  }
  boolean repairPending;
  void startVoice(){startVoice(false);}
- void startVoice(boolean repair){repairPending=repair;if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},3);return;}getSharedPreferences("launchai",MODE_PRIVATE).edit().putBoolean("auto",true).putInt("voice_status_version",VoiceService.STATUS_VERSION).putString("voice_status","v1.0.0 — ses modeli hazırlanıyor.").apply();Intent i=new Intent(this,VoiceService.class);i.putExtra(VoiceService.REPAIR_MODEL,repair);if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);status.setText(repair?"Türkçe ses modeli APK içinden yeniden kuruluyor.":"Asistan başlatıldı. Model kontrol ediliyor; bir kez Hey Asistan de.");}
+ void startVoice(boolean repair){repairPending=repair;if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},3);return;}getSharedPreferences("launchai",MODE_PRIVATE).edit().putBoolean("auto",true).putInt("voice_status_version",VoiceService.STATUS_VERSION).putString("voice_status","v1.2.0 — ses modeli hazırlanıyor.").apply();Intent i=new Intent(this,VoiceService.class);i.putExtra(VoiceService.REPAIR_MODEL,repair);if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);status.setText(repair?"Türkçe ses modeli APK içinden yeniden kuruluyor.":"Asistan başlatıldı. Model kontrol ediliyor; bir kez Hey Asistan de.");}
  void stopVoice(){getSharedPreferences("launchai",MODE_PRIVATE).edit().putBoolean("auto",false).putInt("voice_status_version",VoiceService.STATUS_VERSION).putString("voice_status","Asistan durduruldu.").apply();stopService(new Intent(this,VoiceService.class));status.setText("Asistan durduruldu.");}
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==3){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)startVoice(repairPending);else status.setText("Mikrofon izni verilmedi.");}}
  @Override protected void onResume(){super.onResume();visible=this;coreView.state(Reader.currentState);Reader.showMini(false);SharedPreferences prefs=getSharedPreferences("launchai",MODE_PRIVATE);prefs.registerOnSharedPreferenceChangeListener(voiceStatusListener);String s=prefs.getString("voice_status","");if(prefs.getInt("voice_status_version",0)==VoiceService.STATUS_VERSION&&!s.isEmpty()&&status!=null)status.setText(s);}

@@ -80,6 +80,14 @@ jobs:
           curl --fail --location --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$RUNNER_TEMP/json.jar"
           javac -cp "$RUNNER_TEMP/json.jar" -d "$RUNNER_TEMP/web-tests" app/src/main/java/com/emo/launchai/OpenAIStatus.java app/src/main/java/com/emo/launchai/WebResearch.java tools/WebResearchTest.java
           java -cp "$RUNNER_TEMP/web-tests:$RUNNER_TEMP/json.jar" com.emo.launchai.WebResearchTest
+      - name: Sesli ekran komutlari ve tekillestirme testleri
+        run: |
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/navigation-tests" app/src/main/java/com/emo/launchai/VoiceCommands.java app/src/main/java/com/emo/launchai/MenuPolicy.java app/src/main/java/com/emo/launchai/NavigationPolicy.java app/src/main/java/com/emo/launchai/CommandGate.java app/src/main/java/com/emo/launchai/OpenAIStatus.java tools/NavigationTest.java
+          java -cp "$RUNNER_TEMP/navigation-tests" com.emo.launchai.NavigationTest
+      - name: Gercek ekran denetleyicisi durum akisi testleri
+        run: |
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/navigation-flow-tests" app/src/main/java/com/emo/launchai/VoiceCommands.java app/src/main/java/com/emo/launchai/MenuPolicy.java app/src/main/java/com/emo/launchai/NavigationPolicy.java app/src/main/java/com/emo/launchai/ScreenNavigator.java $(find tools/navigation-fixtures -name '*.java')
+          java -cp "$RUNNER_TEMP/navigation-flow-tests" com.emo.launchai.NavigationFlowTest
       - run: gradle assembleDebug
       - name: Imzali APK icinden modeli kur ve dogrula
         run: |

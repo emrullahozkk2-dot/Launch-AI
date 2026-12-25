@@ -29,6 +29,10 @@ final class VoiceCommands {
     static String localAction(String raw){
         String t=fold(raw).replaceFirst("^(?:lutfen |cudi |asistan )","").replaceFirst(" lutfen$","");
         if(sleepCommand(raw))return "sleep";
+        if(t.matches(".*\\b(?:ekran izlemeyi durdur|ekran kontrolunu durdur)\\b.*"))return "stop_screen";
+        if(t.matches(".*\\b(?:ekran izlemeyi baslat|ekran kontrolunu baslat|ekranimi izle)\\b.*"))return "start_screen";
+        if(t.matches("(?:asistani|cudiyi|kendini|uygulamayi|asistan) guncelle"))return "update_app";
+        if(t.matches("(?:asagi|yukari|saga|sola)(?: (?:kaydir|in|cik|git))?"))return "scroll";
         if(t.matches(".*\\b(?:internetten|internette|webde|web den|webden|arastir|arastirma yap)\\b.*")||(!t.contains("uygulama")&&t.matches(".*\\b(?:haberler|haberleri|haberlerini|guncel haber|son dakika)\\b.*")))return "web_research";
         if(t.matches("(?:(?:araci|arabayi|motoru|obd|obd2) (?:tara|tarama yap)|(?:arac|motor|obd|obd2) taramasi(?: yap| baslat)?)"))return "obd_scan";
         if(t.matches("(?:(?:hata|ariza)(?: kodlarini| kodu| kodlarini|lari|yi)?|kodlari) (?:sil|temizle)"))return "obd_clear";
@@ -53,12 +57,12 @@ final class VoiceCommands {
     }
     static boolean explicitNavigation(String raw){
         String t=fold(raw);
-        return !t.matches(".*\\b(nedir|neden|nasil|ne demek|acikla)\\b.*") && t.matches(".*\\b(ac|gir|sec|git|gec|don|goster|baslat|calistir|girelim|acalim)\\b.*");
+        return !t.matches(".*\\b(nedir|neden|nasil|ne demek|acikla)\\b.*") && t.matches(".*\\b(ac|gir|sec|git|gec|don|goster|baslat|calistir|girelim|acalim|tikla|dokun|bas|ilerle|kaydir|acar misin|girer misin|secer misin|tiklar misin|basar misin)\\b.*");
     }
     static boolean localDiagnosis(String raw) {
         String t = fold(raw);
         if (t.matches(".*\\b(nedir|neden|nasil|ne demek|acikla)\\b.*")) return false;
-        return t.matches("(?:(?:launch|lanc|lunch) )?(?:(?:yerel|local|locale|lokal) (?:tani(?:lama|lamaya|lamayi|lama ya|lama yi| lama| lamaya| lamayi)?|tanimla|tanimlama|teshis|diagnos(?:is|e)|diagnostic|diagnostica))(?: (?:gir|ac|baslat|git|girelim|yap|acalim|menusu|menuye|goster))?(?: lutfen)?");
+        return t.matches("(?:(?:launch|lanc|lunch) )?(?:(?:yerel|local|locale|lokal) (?:tani(?:lama|lamaya|lamayi|lama ya|lama yi| lama| lamaya| lamayi)?|tanimla|tanimlama|teshis|diagnos(?:is|e)|diagnostic|diagnostica))(?: (?:gir|ac|baslat|git|girelim|yap|acalim|menusu|menuye|goster|girer misin|acar misin))?(?: lutfen)?");
     }
 
     static boolean localLabel(String raw) {
