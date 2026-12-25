@@ -4,6 +4,9 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +16,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.IOException;
+import java.security.MessageDigest;
+import java.util.Arrays;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -24,7 +30,9 @@ import java.util.regex.Pattern;
 
 /** GitHub "latest" sürümünden otomatik güncelleme. */
 public class Updater {
-    static final String API = "https://api.github.com/repos/emrullahozkk2-dot/Launch-AI/releases/tags/latest";
+    static final String RELEASE_API = "https://api.github.com/repos/emrullahozkk2-dot/Launch-AI/releases";
+    static final String DOWNLOAD_BASE = "https://github.com/emrullahozkk2-dot/Launch-AI/releases/download/";
+    static final String[] UPDATE_ENDPOINTS = { RELEASE_API + "/latest", RELEASE_API + "/tags/latest" };
     static volatile long armedUntil = 0;
     static volatile long lastActivity = 0;
     static volatile boolean busy = false;
@@ -44,63 +52,144 @@ public class Updater {
         MAIN.post(() -> Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show());
     }
 
-    /** force=true: kullanıcı istedi, hemen indir ve kur. false: sessiz arka plan kontrolü. */
-    static void check(final Context ctx, final boolean force) {
-        if (busy) return;
-        busy = true;
-        new Thread(() -> {
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(API).openConnection();
-                c.setRequestProperty("Accept", "application/vnd.github+json");
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(30000);
-                int code = c.getResponseCode();
-                if (code != 200) {
-                    note(ctx, force, "Güncelleme bilgisi alınamadı (" + code + ").");
-                    return;
-                }
-                JSONObject j = new JSONObject(Reader.readAll(c.getInputStream()));
-                Matcher m = Pattern.compile("versionCode=(\\d+)").matcher(j.optString("body"));
-                if (!m.find()) return;
-                long remote = Long.parseLong(m.group(1));
-                if (remote <= currentVersion(ctx)) {
-                    note(ctx, force, "Zaten güncel (sürüm " + remote + ").");
-                    return;
-                }
-                String url = null;
-                JSONArray assets = j.optJSONArray("assets");
-                if (assets != null) {
-                    for (int i = 0; i < assets.length(); i++) {
-                        JSONObject a = assets.getJSONObject(i);
-                        if (a.optString("name").endsWith(".apk")) url = a.optString("browser_download_url");
-                    }
-                }
-                if (url == null) return;
-                if (!force && System.currentTimeMillis() - lastActivity < 10 * 60 * 1000L) return; // komut kullanılıyor, bekle
-                note(ctx, true, "Yeni sürüm " + remote + " indiriliyor...");
-                File apk = new File(ctx.getCacheDir(), "update.apk");
-                download(url, apk);
-                install(ctx, apk);
-            } catch (Exception e) {
-                note(ctx, force, "Güncelleme hatası: " + e.getMessage());
-            } finally {
-                busy = false;
-            }
-        }).start();
+    static final class Release {
+        final long version, size;
+        final String url, digest;
+        Release(long v, long bytes, String address, String hash) {
+            version = v; size = bytes; url = address; digest = hash;
+        }
     }
 
-    static void download(String url, File dest) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(20000);
-        c.setReadTimeout(60000);
-        c.setInstanceFollowRedirects(true);
-        InputStream in = c.getInputStream();
-        FileOutputStream out = new FileOutputStream(dest);
-        byte[] buf = new byte[65536];
-        int n;
-        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        out.close();
-        in.close();
+    static Release readRelease(String endpoint) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        try {
+            conn.setRequestProperty("Accept", "application/vnd.github+json");
+            conn.setRequestProperty("User-Agent", "LaunchAI-Android-Updater");
+            conn.setRequestProperty("Cache-Control", "no-cache");
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            int status = conn.getResponseCode();
+            if (status != 200) throw new IOException("Yayın bilgisi HTTP " + status);
+            JSONObject json = new JSONObject(Reader.readAll(conn.getInputStream()));
+            Matcher version = Pattern.compile("versionCode=(\\d+)").matcher(json.optString("body"));
+            if (!version.find()) throw new IOException("Yayın sürüm numarası eksik.");
+            long v = Long.parseLong(version.group(1));
+            JSONArray assets = json.optJSONArray("assets");
+            if (assets != null) {
+                for (int i = 0; i < assets.length(); i++) {
+                    JSONObject asset = assets.getJSONObject(i);
+                    if (!"launch-ai.apk".equals(asset.optString("name"))) continue;
+                    String url = asset.optString("browser_download_url");
+                    long size = asset.optLong("size", -1);
+                    if (!url.startsWith(DOWNLOAD_BASE) || size <= 0 ||
+                        !"uploaded".equals(asset.optString("state", "uploaded"))) continue;
+                    return new Release(v, size, url, asset.optString("digest", ""));
+                }
+            }
+            throw new IOException("Yayında kurulabilir APK bulunamadı.");
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    static Release findRelease() throws Exception {
+        Exception last = null;
+        for (int round = 0; round < 2; round++) {
+            for (String endpoint : UPDATE_ENDPOINTS) {
+                try { return readRelease(endpoint); }
+                catch (Exception e) { last = e; }
+            }
+            if (round == 0) Thread.sleep(2500);
+        }
+        throw new IOException(last == null ? "Güncelleme bilgisi alınamadı." : last.getMessage());
+    }
+
+    /** force=true: kullanıcı istedi; false: arka plan kontrolü. */
+    static synchronized void check(final Context ctx, final boolean force) {
+        if (busy) {
+            note(ctx, force, "Güncelleme kontrolü zaten devam ediyor.");
+            return;
+        }
+        busy = true;
+        new Thread(() -> {
+            File apk = new File(ctx.getCacheDir(), "update-partial.apk");
+            try {
+                Release release = findRelease();
+                if (release.version <= currentVersion(ctx)) {
+                    note(ctx, force, "Zaten güncel (sürüm " + release.version + ").");
+                    return;
+                }
+                if (!force && System.currentTimeMillis() - lastActivity < 10 * 60 * 1000L) return;
+                note(ctx, true, "Yeni sürüm " + release.version + " indiriliyor...");
+                try {
+                    download(release, apk);
+                } catch (IOException first) {
+                    // A release can be changing while the user is downloading.
+                    Thread.sleep(2500);
+                    release = findRelease();
+                    if (release.version <= currentVersion(ctx)) return;
+                    download(release, apk);
+                }
+                verifyApk(ctx, apk, release.version);
+                install(ctx, apk);
+            } catch (Exception e) {
+                note(ctx, force, "Güncelleme hatası: " + e.getMessage()
+                    + ". GitHub yayın sayfasından APK'yı elle de kurabilirsin.");
+            } finally {
+                apk.delete();
+                busy = false;
+            }
+        }, "launch-update").start();
+    }
+
+    static void download(Release release, File dest) throws Exception {
+        if (release.size > 200L * 1024 * 1024) throw new IOException("APK boyutu çok büyük.");
+        HttpURLConnection c = (HttpURLConnection) new URL(release.url).openConnection();
+        try {
+            c.setRequestProperty("User-Agent", "LaunchAI-Android-Updater");
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(60000);
+            c.setInstanceFollowRedirects(true);
+            int code = c.getResponseCode();
+            if (code != 200) throw new IOException("APK indirme HTTP " + code);
+            if (!"https".equals(c.getURL().getProtocol())) throw new IOException("Güvensiz indirme adresi.");
+            MessageDigest hash = MessageDigest.getInstance("SHA-256");
+            long got = 0;
+            byte[] buf = new byte[65536];
+            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(dest)) {
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    got += n;
+                    if (got > release.size) throw new IOException("APK boyutu uyuşmuyor.");
+                    out.write(buf, 0, n);
+                    hash.update(buf, 0, n);
+                }
+            }
+            if (got != release.size) throw new IOException("APK indirmesi tamamlanmadı.");
+            if (release.digest.startsWith("sha256:")) {
+                StringBuilder hex = new StringBuilder();
+                for (byte b : hash.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
+                if (!release.digest.substring(7).equalsIgnoreCase(hex.toString()))
+                    throw new IOException("APK bütünlük kontrolü başarısız.");
+            }
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    static void verifyApk(Context ctx, File apk, long version) throws Exception {
+        PackageManager pm = ctx.getPackageManager();
+        PackageInfo downloaded = pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
+        PackageInfo installed = pm.getPackageInfo(ctx.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+        if (downloaded == null || !ctx.getPackageName().equals(downloaded.packageName) ||
+                downloaded.getLongVersionCode() != version || version <= installed.getLongVersionCode())
+            throw new IOException("APK uygulama kimliği veya sürümü uyuşmuyor.");
+        if (downloaded.signingInfo == null || installed.signingInfo == null)
+            throw new IOException("APK imzası okunamadı.");
+        Signature[] a = downloaded.signingInfo.getApkContentsSigners();
+        Signature[] b = installed.signingInfo.getApkContentsSigners();
+        if (a == null || b == null || a.length == 0 || !Arrays.equals(a, b))
+            throw new IOException("APK imzası kurulu sürümle uyuşmuyor.");
     }
 
     static void install(Context ctx, File apk) throws Exception {

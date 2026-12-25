@@ -42,6 +42,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VC=$(grep -o "versionCode [0-9]*" app/build.gradle | grep -o "[0-9]*")
+          VN=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
+          test -n "$VC" && test -n "$VN"
+          TAG="v$VN"
           cp app/build/outputs/apk/debug/*.apk launch-ai.apk
-          gh release delete latest --cleanup-tag --yes || true
-          gh release create latest launch-ai.apk --title "Launch AI (surum $VC)" --notes "versionCode=$VC" --target "$GITHUB_SHA"
+          # Publish the version-specific release first. It remains available independently.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" launch-ai.apk --clobber
+            gh release edit "$TAG" --title "Launch AI $VN" --notes "versionCode=$VC" --latest
+          else
+            gh release create "$TAG" launch-ai.apk --title "Launch AI $VN" --notes "versionCode=$VC" --target "$GITHUB_SHA" --latest
+          fi
+          # Preserve the old tag/release endpoint for already installed versions.
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest launch-ai.apk --clobber
+            gh release edit latest --title "Launch AI $VN (uyumluluk)" --notes "versionCode=$VC" --latest=false
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
+          else
+            gh release create latest launch-ai.apk --title "Launch AI $VN (uyumluluk)" --notes "versionCode=$VC" --target "$GITHUB_SHA" --latest=false
+          fi
