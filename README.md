@@ -1,4 +1,18 @@
-# Launch AI / Cudi v1.0.0
+# Launch AI / Cudi v1.1.0
+
+## Yeni: sesli araştırma ve doğrudan ELM327
+
+- X431 Pro3S+ üzerinde Android Bluetooth ayarlarından **klasik Bluetooth SPP ELM327** adaptörünü eşleştir. Cudi ayarlarında Bluetooth ELM327 adaptörünü seç ve Android 12+ Bluetooth bağlantı iznini ver. BLE adaptörler ve Launch DBScar/VCI protokolü bu sürücünün kapsamında değildir.
+- “Hey Cudi, aracı tara”: standart motor OBD kayıtlı/bekleyen/kalıcı kodlarını okur. ABS, airbag, şanzıman veya markaya özel tam sistem taraması değildir; bunlar için mevcut Launch ekran araçlarını kullan.
+- “Canlı değerleri kontrol et” veya “canlı verileri oku ve yorumla”: ECU'nun desteklediği devir, hız, su/hava sıcaklığı, MAP, MAF, yük, gaz kelebeği, yakıt düzeltmesi ve modül voltajını örnekler. Desteklenmeyen değer uydurulmaz; ölçümler sırayla alınır, sürekli izleme değildir. Yorum için seçili sağlayıcının API anahtarı gerekir.
+- “Hata kodlarını sil”: önce gerçek kod raporunu cihazda saklar, ardından 30 saniyelik **ekrandan onay** açar. Silmeden hemen önce hız ve devrin sıfır olarak okunması gerekir. Eksik/uyumsuz yanıt silmeyi engeller. Silme freeze-frame ve emisyon readiness kayıtlarını sıfırlayabilir; ön rapor yalnızca kod listesidir, tüm ECU belleğinin yedeği değildir. Kalıcı kodları temizlemez ve arızayı onarmaz. Onay veya sonuç belirsizse otomatik tekrar yapılmaz.
+- “Dur” işlemi ve adaptör bağlantısını iptal eder. Sonuçlar zaman aşımıyla sınırlandırılır. Son rapor ayarlardan okunur; `obd-before-clear.txt` silmeden önceki kod listesini, `obd-report.txt` son tamamlanan sonucu uygulamanın özel dosyalarında saklar. Her dosya sonraki aynı tür işlemde yenilenir. Rapor yalnızca analiz isteğinde seçili AI sağlayıcısına bağlam olarak gönderilebilir.
+- “Bugünün haberlerini oku”, “P0171 için internetten araştırma yap”: **OpenAI seçiliyken** Responses web_search ile kaynaklı araştırma, Türkçe sesli özet ve her zaman görünen tıklanabilir kaynaklar. Seçilmeyen sağlayıcıya otomatik geçiş yoktur. Arama API'si ayrıca ücretlidir; internet, geçerli API anahtarı ve `gpt-6.3-astra` erişimi gerekir. Kaynak veya tamamlanmış arama yoksa güncel bilgi olarak yanıt verilmez. Haberler özetlenir, makalelerin tamamı okunmaz.
+- “Chrome aç”, “YouTube aç”, “Launch aç”, ekran okuma ve mevcut Launch menü komutları korunur. Her Android uygulamasının her işlevini otomatik kullanma veya desteklenmeyen ECU fonksiyonları vaat edilmez.
+
+Protokol/komut ve araştırma yanıt testleri CI'da çalışır. Android APK derlemesi ayrıca yapılır. Gerçek X431 Pro3S+, seçilen ELM327, Bluetooth izin akışı, Türkçe ses, silme onayı ve ECU yanıtları donanımda doğrulanmalıdır. Test dalı APK'sı Actions artifact olarak üretilir; yalnızca main dalı imzalı güncelleme yayınlar.
+
+API kaynağı: [OpenAI web search kılavuzu](https://developers.openai.com/api/docs/guides/tools-web-search).
 
 Android Launch X431 yardımcısı. Mevcut imzalı APK güncelleme hattı ve doğrulanmış çevrimdışı Türkçe Vosk modeli korunur.
 

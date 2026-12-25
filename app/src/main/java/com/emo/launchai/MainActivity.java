@@ -21,7 +21,7 @@ public class MainActivity extends Activity {
  @Override public void onCreate(Bundle b){super.onCreate(b);setVolumeControlStream(AudioManager.STREAM_MUSIC);buildHome();
  LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(dp(18),dp(12),dp(18),dp(24));
  settingsPage=new ScrollView(this);settingsPage.setBackgroundColor(0xff101b26);settingsPage.addView(l);root.addView(settingsPage,new FrameLayout.LayoutParams(-1,-1));settingsPage.setVisibility(View.GONE);
- button(l,"‹  Ana ekrana dön",()->showSettings(false));TextView version=new TextView(this);version.setText("CUDİ AI · Ayarlar · v1.0.0");version.setTextSize(22);l.addView(version);
+ button(l,"‹  Ana ekrana dön",()->showSettings(false));TextView version=new TextView(this);version.setText("CUDİ AI · Ayarlar · v1.1.0");version.setTextSize(22);l.addView(version);
  status=new TextView(this);status.setText("Vosk Türkçe — asistanı başlat.");l.addView(status);
  tts=new TextToSpeech(this,s->{if(s==TextToSpeech.SUCCESS){ready=tts.setLanguage(new Locale("tr","TR"))>=TextToSpeech.LANG_AVAILABLE;tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());}});
  Switch quiet=new Switch(this);quiet.setText("Yakın ses filtresi (ortam sesini azalt)");quiet.setChecked(getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("near_voice",true));l.addView(quiet);quiet.setOnCheckedChangeListener((v,on)->{getSharedPreferences("launchai",MODE_PRIVATE).edit().putBoolean("near_voice",on).apply();VoiceService.refreshGate();});
@@ -31,6 +31,9 @@ public class MainActivity extends Activity {
  button(l,"Medya ses seviyesi",()->{AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);am.adjustStreamVolume(AudioManager.STREAM_MUSIC,AudioManager.ADJUST_SAME,AudioManager.FLAG_SHOW_UI);});
  button(l,"Ekran okuyucu ayarları",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
  button(l,"Launch X431 uygulamasını seç ve aç",()->openLaunch());
+ button(l,"Bluetooth ELM327 adaptörünü seç",()->selectElm());
+ button(l,"ELM327 motor taraması",()->{if(Reader.instance!=null)Reader.command("aracı tara");else status.setText("Önce ekran okuyucu servisini aç.");});
+ button(l,"Son OBD raporunu göster",()->{try{java.io.File f=new java.io.File(getFilesDir(),"obd-report.txt");if(!f.exists()){status.setText("Henüz rapor yok.");return;}java.io.FileInputStream in=new java.io.FileInputStream(f);String report=Reader.readAll(in);new AlertDialog.Builder(this).setTitle("Son OBD raporu • cihazda saklanır").setMessage(report).setPositiveButton("Kapat",null).show();}catch(Exception e){status.setText("Rapor okunamadı.");}});
  button(l,"Launch ekran erişimini test et",()->{
    if(Reader.instance==null){status.setText("Ekran okuyucu bağlı değil. Erişilebilirlik ayarlarından Launch AI ekran okuyucu servisini aç.");startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));return;}
    ArrayList<android.content.pm.ResolveInfo> all=LaunchTarget.candidates(this);android.content.pm.ResolveInfo chosen=null;
@@ -152,6 +155,18 @@ public class MainActivity extends Activity {
    }
    button(l,label+" API anahtarı oluştur",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(link)));}catch(Exception e){info.setText(link);}});
    button(l,label+" anahtarını kaldır",()->{OpenAIKeyStore.removeProvider(this,provider);if(Providers.selected(this).equals(provider))VoiceService.keyChanged();field.setText("");info.setText(label+" anahtarı kaldırıldı.");});
+ }
+ void selectElm(){
+   if(android.os.Build.VERSION.SDK_INT>=31&&checkSelfPermission("android.permission.BLUETOOTH_CONNECT")!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"},81);status.setText("Bluetooth iznini verdikten sonra adaptör seçimini yeniden aç.");return;}
+   try{
+     android.bluetooth.BluetoothManager manager=(android.bluetooth.BluetoothManager)getSystemService(BLUETOOTH_SERVICE);
+     android.bluetooth.BluetoothAdapter adapter=manager==null?null:manager.getAdapter();
+     if(adapter==null||!adapter.isEnabled()){status.setText("Bluetooth'u aç ve ELM327 adaptörünü Android ayarlarında eşleştir.");startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));return;}
+     java.util.ArrayList<android.bluetooth.BluetoothDevice> devices=new java.util.ArrayList<>(adapter.getBondedDevices());
+     if(devices.isEmpty()){status.setText("Önce ELM327 adaptörünü Bluetooth ayarlarından eşleştir.");startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));return;}
+     String[] names=new String[devices.size()];for(int i=0;i<names.length;i++)names[i]=devices.get(i).getName()+" • "+devices.get(i).getAddress();
+     new AlertDialog.Builder(this).setTitle("ELM327 • klasik Bluetooth SPP").setItems(names,(d,index)->{getSharedPreferences("launchai",MODE_PRIVATE).edit().putString("elm_address",devices.get(index).getAddress()).apply();status.setText("ELM327 seçildi. Kontak açıkken ‘aracı tara’ de. BLE adaptörler ve Launch VCI bu bağlantıyla desteklenmez.");}).setNegativeButton("İptal",null).setNeutralButton("ELM bağlantısını kaldır",(d,w)->getSharedPreferences("launchai",MODE_PRIVATE).edit().remove("elm_address").apply()).show();
+   }catch(Exception e){status.setText("Bluetooth cihazları okunamadı. İzni ve eşleştirmeyi kontrol et.");}
  }
  void button(LinearLayout l,String s,Runnable r){Button b=new Button(this);b.setText(s);b.setOnClickListener(v->r.run());l.addView(b);}
  void say(String s){status.setText(s);if(Reader.instance!=null)Reader.say(s);else if(ready)tts.speak(s,TextToSpeech.QUEUE_FLUSH,null,"test");else status.setText("Türkçe ses motoru hazır değil. Ekran okuyucuyu aç ve Gemini sesini dene.");}
