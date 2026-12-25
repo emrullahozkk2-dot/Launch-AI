@@ -31,20 +31,18 @@ jobs:
           else
             echo "UYARI: Imzalama Secrets eksik, guncelleme yayinlanmayacak"
           fi
-      - name: Resmi Vosk Turkce modelini APK icin hazirla
+      - name: Resmi Vosk Turkce modelinin 13 dosyasini hazirla
         run: |
           MODEL=vosk-model-small-tr-0.3
-          mkdir -p app/src/main/assets/vosk
-          ZIP="app/src/main/assets/vosk/$MODEL.zip"
+          ZIP="$RUNNER_TEMP/$MODEL.zip"
           curl --fail --location --retry 3 --connect-timeout 30 --max-time 300 "https://alphacephei.com/vosk/models/$MODEL.zip" -o "$ZIP"
-          echo "8c8d07cec1bce31add14967c16891c84152cdf76d391e33c08278119b9ea96e5  $ZIP" | sha256sum --check
-          unzip -tq "$ZIP"
+          python3 tools/prepare_vosk.py "$ZIP"
           javac -d "$RUNNER_TEMP/model-tests" app/src/main/java/com/emo/launchai/VoiceModelStore.java tools/VoiceModelStoreTest.java
-          java -cp "$RUNNER_TEMP/model-tests" com.emo.launchai.VoiceModelStoreTest "$ZIP"
+          java -cp "$RUNNER_TEMP/model-tests" com.emo.launchai.VoiceModelStoreTest app/src/main/assets
       - run: gradle assembleDebug
-      - name: APK icindeki modeli dogrula
+      - name: Imzali APK icinden modeli kur ve dogrula
         run: |
-          unzip -p app/build/outputs/apk/debug/*.apk assets/vosk/vosk-model-small-tr-0.3.zip | sha256sum | grep -Fx '8c8d07cec1bce31add14967c16891c84152cdf76d391e33c08278119b9ea96e5  -' 
+          java -cp "$RUNNER_TEMP/model-tests" com.emo.launchai.VoiceModelStoreTest app/build/outputs/apk/debug/*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: launch-ai-test-apk
