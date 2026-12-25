@@ -4,6 +4,11 @@ import java.util.*;
 
 /** Generic SAE J1979 engine OBD only. No manufacturer-specific or actuator commands. */
 final class ObdProtocol {
+    interface Exchange { String command(String command,int timeout)throws Exception; }
+    static void clear(Exchange exchange)throws Exception{
+        if(!stopped(exchange.command("010D",8000))||!engineOff(exchange.command("010C",8000)))throw new java.io.IOException("Silme için kontak açık, motor kapalı ve araç duruyor olmalı; hız ve devir sıfır olarak okunmalı.");
+        if(frames(exchange.command("04",10000),0x44,-1).isEmpty())throw new java.io.IOException("Silme onayı ECU'dan gelmedi. Sonucu doğrulamak için yeniden tara; işlemi otomatik tekrarlamıyorum.");
+    }
     static final String[] PIDS={"010C","010D","0105","0104","010B","010F","0110","0111","0106","0107","0142"};
     static List<byte[]> frames(String raw,int service,int pid){
         List<byte[]> out=new ArrayList<>();

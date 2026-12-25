@@ -2,7 +2,6 @@ package com.emo.launchai;
 
 import android.bluetooth.*;
 import android.content.Context;
-import android.os.SystemClock;
 import java.io.*;
 import java.util.UUID;
 import java.util.concurrent.*;
@@ -12,8 +11,7 @@ final class ElmConnection implements Closeable {
     private volatile BluetoothSocket socket;
     private volatile boolean closed;
     private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
-    void connect(Context context)throws Exception{
-        String address=context.getSharedPreferences("launchai",0).getString("elm_address","");
+    void connect(Context context,String address)throws Exception{
         if(address.isEmpty())throw new IOException("Ayarlardan eşleştirilmiş ELM327 adaptörünü seç.");
         BluetoothManager manager=(BluetoothManager)context.getSystemService(Context.BLUETOOTH_SERVICE);
         BluetoothAdapter adapter=manager==null?null:manager.getAdapter();
@@ -55,9 +53,7 @@ final class ElmConnection implements Closeable {
     }
     String clear()throws Exception{
         // Recheck immediately before the write; missing values never count as zero.
-        if(!ObdProtocol.stopped(command("010D",8000))||!ObdProtocol.engineOff(command("010C",8000)))throw new IOException("Silme için kontak açık, motor kapalı ve araç duruyor olmalı; hız ve devir sıfır olarak okunmalı.");
-        String response=command("04",10000);
-        if(ObdProtocol.frames(response,0x44,-1).isEmpty())throw new IOException("Silme onayı ECU'dan gelmedi. Sonucu doğrulamak için yeniden tara; işlemi otomatik tekrarlamıyorum.");
+        ObdProtocol.clear(this::command);
         return "ECU silme isteğini kabul etti. Arızanın giderildiği anlamına gelmez; readiness monitörleri sıfırlanmış olabilir.\nSilme sonrası kontrol:\n"+scan();
     }
     @Override public synchronized void close(){closed=true;BluetoothSocket s=socket;socket=null;if(s!=null)try{s.close();}catch(IOException ignored){}timer.shutdownNow();}

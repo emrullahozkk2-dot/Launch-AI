@@ -484,13 +484,14 @@ public class Reader extends AccessibilityService {
         return html.toString().replace("\n","<br>");
     }
     void obd(String action,String question){
-        if(prefs().getString("elm_address","").isEmpty()){speak("Önce ayarlardan eşleştirilmiş Bluetooth ELM327 adaptörünü seç. Bu bağlantı standart motor OBD içindir.");return;}
+        final String adapterAddress=prefs().getString("elm_address","");
+        if(adapterAddress.isEmpty()){speak("Önce ayarlardan eşleştirilmiş Bluetooth ELM327 adaptörünü seç. Bu bağlantı standart motor OBD içindir.");return;}
         final int generation=requestGeneration.incrementAndGet();agentBusy=true;eye(THINK);showCaption("ELM327 bağlanıyor...");
         final ElmConnection connection=new ElmConnection();elm=connection;
         new Thread(()->{
             String report;boolean failed=false;
             try{
-                connection.connect(this);
+                connection.connect(this,adapterAddress);
                 report=action.equals("obd_live")?connection.live():action.equals("obd_clear_execute")?connection.clear():connection.scan();
                 java.io.File file=new java.io.File(getFilesDir(),"obd-report.txt");
                 // Keep the pre-clear record independently from the post-clear report.
@@ -505,7 +506,7 @@ public class Reader extends AccessibilityService {
                 showPanel(result,true);
                 if(error){speak(result);return;}
                 lastObdReport=new java.util.Date()+"\n"+result;
-                if(action.equals("obd_clear")){confirmClear(generation,result);return;}
+                if(action.equals("obd_clear")){confirmClear(generation,result,adapterAddress);return;}
                 if(action.equals("obd_live")&&VoiceCommands.fold(question).matches(".*\\b(yorumla|analiz et|kontrol et|kontrolu yap)\\b.*")){
                     summarize("Otomotiv canlı verisini Türkçe yorumla. Yalnızca sunulan ölçüm ve birimleri kullan. Araç/motor bilgisi ve çalışma koşulları olmadan normal/arızalı hükmü verme. Önce değerleri oku sonra güvenli kontrol sırasını belirt. ELM verileri sırayla alınır.","İstek: "+question+"\nÖlçümler: "+result);return;
                 }
@@ -513,14 +514,14 @@ public class Reader extends AccessibilityService {
             });
         },"cudi-elm").start();
     }
-    void confirmClear(int generation,String report){
+    void confirmClear(int generation,String report,String adapterAddress){
         final long expires=android.os.SystemClock.elapsedRealtime()+30000;
         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Motor OBD hata kodlarını sil?")
             .setMessage(report+"\n\nÖn rapor cihazda saklandı. Silme freeze-frame kayıtlarını ve emisyon readiness durumunu sıfırlayabilir; arızayı onarmaz. Kontak açık, motor kapalı ve araç duruyor olmalı. Yalnızca bu adaptöre bağlı motor ECU'suna uygulanır. Onay 30 saniye geçerlidir.")
             .setNegativeButton("Vazgeç",(d,w)->speak("Silme iptal edildi."))
             .setPositiveButton("Onaylıyorum • motor kodlarını sil",(d,w)->{
                 clearDialog=null;
-                if(instance!=this||generation!=requestGeneration.get()||android.os.SystemClock.elapsedRealtime()>expires){speak("Silme onayı geçersiz oldu. Yeniden komut ver.");return;}
+                if(instance!=this||generation!=requestGeneration.get()||android.os.SystemClock.elapsedRealtime()>expires||!adapterAddress.equals(prefs().getString("elm_address",""))){speak("Silme onayı geçersiz oldu veya adaptör değişti. Yeniden komut ver.");return;}
                 obd("obd_clear_execute","Ekrandan onaylandı");
             }).create();
         dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);

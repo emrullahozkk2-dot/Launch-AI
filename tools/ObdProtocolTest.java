@@ -2,7 +2,18 @@ package com.emo.launchai;
 public class ObdProtocolTest {
     static void check(boolean ok){if(!ok)throw new AssertionError();}
     static void eq(String got,String expected){if(!got.equals(expected))throw new AssertionError(got+" != "+expected);}
-    public static void main(String[] args){
+    static void clearCase(String[] replies,String expected,boolean fail)throws Exception{
+        StringBuilder commands=new StringBuilder();int[] index={0};boolean failed=false;
+        try{ObdProtocol.clear((command,timeout)->{commands.append(command).append(' ');return replies[index[0]++];});}catch(java.io.IOException e){failed=true;}
+        eq(commands.toString().trim(),expected);check(failed==fail);
+    }
+    public static void main(String[] args)throws Exception{
+        clearCase(new String[]{"NO DATA"},"010D",true);
+        clearCase(new String[]{"410D01"},"010D",true);
+        clearCase(new String[]{"410D00","410C1AF8"},"010D 010C",true);
+        clearCase(new String[]{"410D00","NO DATA"},"010D 010C",true);
+        clearCase(new String[]{"410D00","410C0000","NO DATA"},"010D 010C 04",true);
+        clearCase(new String[]{"410D00","410C0000","44"},"010D 010C 04",false);
         eq(ObdProtocol.codes("03\r43 01 71 03 00 00 00\r>",0x43).toString(),"[P0171, P0300]");
         eq(ObdProtocol.codes("43 40 01 80 10 C1 23\r430000",0x43).toString(),"[C0001, B0010, U0123]");
         eq(ObdProtocol.codes("NO DATA\rCAN ERROR\r>",0x43).toString(),"[]");
