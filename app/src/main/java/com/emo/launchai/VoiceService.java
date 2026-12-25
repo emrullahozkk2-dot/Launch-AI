@@ -28,13 +28,41 @@ import java.util.Locale;
 /** Internetsiz Türkçe ses tanıma ile "Hey Cudi" bekleyen sürekli servis. */
 public class VoiceService extends Service implements RecognitionListener {
     static final String MODEL_NAME = "vosk-tr-0.3-verified-v54";
-    static final int STATUS_VERSION = 19;
+    static final int STATUS_VERSION = 20;
     static final long SESSION_MS = 10 * 60 * 1000L;
     static VoiceService instance;
     private volatile boolean paused;
+    private volatile RealtimeVoice realtime;
+    private boolean realtimeTried;
+    static boolean liveBusy(){VoiceService s=instance;return s!=null&&s.realtime!=null&&(s.realtime.playing||s.realtime.busy);}
+    static void disableLive(){VoiceService s=instance;if(s!=null)s.closeLive();}
+    static void cutLive(){VoiceService s=instance;if(s!=null&&s.realtime!=null)s.realtime.interrupt(true);}
+    static void localSpeaking(boolean active){VoiceService s=instance;if(s!=null&&s.realtime!=null)s.realtime.localSpeech(active);}
+    private void closeLive(){RealtimeVoice r=realtime;realtime=null;if(r!=null)r.close();}
+    private void tryLive(String initial){
+        if(realtimeTried||!getSharedPreferences("launchai",MODE_PRIVATE).getBoolean("realtime_enabled",true))return;
+        String key;
+        try{key=OpenAIKeyStore.get(this);}catch(Exception e){return;}
+        if(key.isEmpty())return;
+        realtimeTried=true;
+        Reader.eye(Reader.LOAD);Reader.caption("Canlı ses bağlantısı açılıyor...");
+        final RealtimeVoice[] owner=new RealtimeVoice[1];
+        try{
+            realtime=owner[0]=new RealtimeVoice(key,"gpt-realtime",initial,new RealtimeVoice.Listener(){
+                boolean current(){return !destroyed&&realtime==owner[0]&&isAwake();}
+                public void ready(){if(current()){report("Canlı Türkçe sohbet açık • Vosk yedek");Reader.eye(Reader.LISTEN);}}
+                public void failed(String reason){if(current()){closeLive();report(reason+" Vosk ile devam ediliyor.");Reader.eye(Reader.LISTEN);if(!initial.trim().isEmpty())Reader.command(initial);else Reader.say("Canlı ses bağlantısı kurulamadı, yerel sesle devam ediyorum.");}}
+                public void state(int state){if(current()&&!Reader.isTalking())Reader.eye(state);}
+                public void heard(String text){if(current()){activate();Reader.caption("Duydum: "+text);}}
+                public String tool(String action,String question){Reader r=Reader.instance;return current()&&r!=null?r.liveTool(action,question):"Ekran okuyucu bağlı değil.";}
+                public void answer(String text){if(current()){activate();Reader r=Reader.instance;if(r!=null)r.liveAnswer(text);}}
+                public void sleep(){if(current()){VoiceService.sleep();Reader.command("sohbeti bitir");}}
+            });
+        }catch(Exception e){closeLive();report("Canlı ses açılamadı. Vosk ile devam ediliyor.");}
+    }
     private final Runnable expire = () -> {
         if (!paused && !isAwake()) {
-            Reader.resetConversation();
+            closeLive();realtimeTried=false;Reader.resetConversation();
             Reader.eye(Reader.IDLE);
             Reader.caption("Sohbet beklemede. Hey Asistan de.");
         }
@@ -75,6 +103,7 @@ public class VoiceService extends Service implements RecognitionListener {
         VoiceService s = instance;
         if (s != null) {
             s.awakeUntil = 0;
+            s.closeLive();s.realtimeTried=false;
             s.hh.removeCallbacks(s.expire);
         }
     }
@@ -169,7 +198,7 @@ public class VoiceService extends Service implements RecognitionListener {
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("Model klasörü oluşturulamadı.");
             File md = new File(dir, MODEL_NAME);
             Reader.eye(Reader.LOAD);
-            report("v0.6.1 — APK içindeki 13 Türkçe model dosyası kontrol ediliyor...");
+            report("v0.7.0 — APK içindeki 13 Türkçe model dosyası kontrol ediliyor...");
             java.util.List<VoiceModelStore.Entry> entries = VoiceModelStore.manifest(path -> getAssets().open(path));
             if (!repair && VoiceModelStore.verified(md, entries, this::ensureRunning)) {
                 try {
@@ -197,10 +226,11 @@ public class VoiceService extends Service implements RecognitionListener {
                 opened = null;
                 Recognizer r = new Recognizer(model, 16000.0f);
                 try { speech = new DuplexSpeech(r, 16000); } catch (Exception e) { r.close(); throw e; }
+                speech.sink=(pcm,n)->{RealtimeVoice r=realtime;if(r!=null)r.microphone(pcm,n);};
                 if (!speech.startListening(this)) throw new IOException("Mikrofon dinlemesi başlatılamadı.");
             }
             Reader.eye(Reader.IDLE);
-            report("v0.6.1 — Vosk Türkçe hazır. Hey Asistan de. Yankı engelleme: "+(speech.echoCancellation?"açık":"yazılım filtresi"));
+            report("v0.7.0 — Vosk Türkçe hazır. Hey Asistan de. Yankı engelleme: "+(speech.echoCancellation?"açık":"yazılım filtresi"));
             // Remove only the previous model after the new recognizer is running.
             VoiceModelStore.deleteTree(new File(dir, "vosk-model-small-tr-0.3"));
         } catch (Exception | LinkageError e) {
@@ -210,7 +240,7 @@ public class VoiceService extends Service implements RecognitionListener {
             if (!destroyed && instance == this) {
                 Reader.eye(Reader.ERR);
                 String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                report("v0.6.1 ses hatası (" + phase + "): " + detail +
+                report("v0.7.0 ses hatası (" + phase + "): " + detail +
                     ". Ses modelini onar seçeneğini dene.");
             }
         }
@@ -233,6 +263,7 @@ public class VoiceService extends Service implements RecognitionListener {
     }
 
     private synchronized void cleanupAudio() {
+        closeLive();realtimeTried=false;
         if (speech != null) {
             try { speech.stop(); } catch (Exception ignored) {}
             try { speech.shutdown(); } catch (Exception ignored) {}
@@ -262,6 +293,10 @@ public class VoiceService extends Service implements RecognitionListener {
             return;
         }
         String command = rest == null ? text : rest;
+        if(realtime!=null && !Reader.isTalking()&&!interruptedTurn){
+            if(VoiceCommands.fold(command).matches("(uyu|sohbeti bitir|sohbeti kapat|dinlemeyi durdur)")){sleep();Reader.command("sohbeti bitir");}
+            return;
+        }
         boolean wasInterrupt = interruptedTurn || Reader.isTalking();
         if (Reader.isTalking()) {
             if (!SpeechTurn.interrupt(command, Reader.spokenText())) return;
@@ -269,13 +304,16 @@ public class VoiceService extends Service implements RecognitionListener {
         }
         interruptedTurn=false;
         if(wasInterrupt && VoiceCommands.fold(command).matches("(dur|bekle|sus|bir dakika|dinle|yeter)")){
-            activate();Reader.caption("Dinliyorum...");return;
+            if(realtime!=null)realtime.localSpeech(false);activate();Reader.caption("Dinliyorum...");return;
         }
         if (VoiceCommands.sleepCommand(command)) {
             sleep();Reader.command("sohbeti bitir");return;
         }
-        if (!isAwake()) Reader.resetConversation();
+        boolean fresh=!isAwake();
+        if (fresh) {Reader.resetConversation();realtimeTried=false;}
         activate();
+        if(fresh){tryLive(command);if(realtime!=null){Reader.scheduleFaultScan();return;}}
+        if(realtime!=null&&wasInterrupt)realtime.localSpeech(false);
         Reader.caption("Duydum: " + command);
         Reader.eye(Reader.LISTEN);
         if (command.trim().isEmpty()) { Reader.say("Buyur, seni dinliyorum."); Reader.scheduleFaultScan(); }
@@ -287,6 +325,7 @@ public class VoiceService extends Service implements RecognitionListener {
         try {
             String t = norm(new JSONObject(h).optString("partial"));
             if (paused || t.isEmpty()) return;
+            if(realtime!=null&&!Reader.isTalking())return;
             if (isAwake() && Reader.isTalking()) {
                 if (SpeechTurn.interrupt(t, Reader.spokenText())) {
                     // One explicit stop word or a stable non-echo partial interrupts immediately.
@@ -295,7 +334,7 @@ public class VoiceService extends Service implements RecognitionListener {
                     else partialVotes=1;
                     lastPartial=normalized;
                     if(partialVotes>=2 || normalized.matches("(dur|bekle|sus|bir dakika|dinle|yeter)") || normalized.contains(" ") || normalized.matches("egr|dpf|abs")){
-                        interruptedTurn=true;Reader.interruptNow();Reader.eye(Reader.LISTEN);
+                        interruptedTurn=true;Reader.interruptNow();if(realtime!=null)realtime.localSpeech(true);Reader.eye(Reader.LISTEN);
                     }
                 } else {partialVotes=0;lastPartial="";}
             } else if (isAwake() || VoiceCommands.afterWake(t) != null) Reader.eye(Reader.LISTEN);
@@ -308,7 +347,7 @@ public class VoiceService extends Service implements RecognitionListener {
             String t = norm(new JSONObject(h).optString("text"));
             if (!t.isEmpty()) handle(t);
         } catch (Exception ignored) {}
-        finally { partialVotes=0;lastPartial="";interruptedTurn=false; }
+        finally { if(interruptedTurn&&realtime!=null&&!Reader.isTalking())realtime.localSpeech(false);partialVotes=0;lastPartial="";interruptedTurn=false; }
     }
 
     @Override
@@ -339,6 +378,7 @@ public class VoiceService extends Service implements RecognitionListener {
         super.onDestroy();
     }
 }
+
 
 
 

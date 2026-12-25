@@ -65,6 +65,10 @@ public class EyeView extends View {
         // A small live signal LED and data packet traces.
         p.setColor(accent);
         c.drawCircle(11,11,2.4f,p);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);
+        p.setColor((accent&0xffffff)|0x55000000);
+        for(int i=0;i<3;i++){float r=14+i*6;rect.set(48-r,31-r,48+r,31+r);c.drawArc(rect,(float)(t*(i%2==0?55:-40)+i*95),110,p);}
+        p.setStyle(Paint.Style.FILL);
         p.setColor(0x705db3eb);
         c.drawRoundRect(79,10,87,12,1,1,p);
         c.drawRoundRect(83,14,87,16,1,1,p);
@@ -106,3 +110,4 @@ public class EyeView extends View {
         postInvalidateDelayed(state==Reader.IDLE ? 180 : 40);
     }
 }
+

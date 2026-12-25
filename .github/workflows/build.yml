@@ -47,6 +47,10 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/openai-tests" app/src/main/java/com/emo/launchai/OpenAIStatus.java tools/OpenAIStatusTest.java
           java -cp "$RUNNER_TEMP/openai-tests" com.emo.launchai.OpenAIStatusTest
+      - name: Canli ses PCM testi
+        run: |
+          javac -d "$RUNNER_TEMP/pcm-tests" app/src/main/java/com/emo/launchai/Pcm24.java tools/Pcm24Test.java
+          java -cp "$RUNNER_TEMP/pcm-tests" com.emo.launchai.Pcm24Test
       - run: gradle assembleDebug
       - name: Imzali APK icinden modeli kur ve dogrula
         run: |
@@ -89,5 +93,6 @@ jobs:
           else
             gh release create latest launch-ai.apk --title "Launch AI $VN (uyumluluk)" --notes "$NOTES" --target "$GITHUB_SHA" --latest=false
           fi
+
 
 

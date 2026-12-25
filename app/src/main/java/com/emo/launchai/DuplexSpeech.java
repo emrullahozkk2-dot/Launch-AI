@@ -19,6 +19,8 @@ final class DuplexSpeech {
     private AcousticEchoCanceler aec;
     private NoiseSuppressor ns;
     private volatile boolean running, paused;
+    interface AudioSink { void audio(short[] pcm,int n); }
+    volatile AudioSink sink;
     private Thread thread;
     final boolean echoCancellation;
     DuplexSpeech(Recognizer r,int rate) throws IOException {
@@ -46,12 +48,13 @@ final class DuplexSpeech {
         catch(RuntimeException e){return false;}
         running=true;
         thread=new Thread(()->{
-            short[] pcm=new short[1600];String previous="";
+            short[] pcm=new short[640];String previous="";
             try{
                 while(running){
                     int n=record.read(pcm,0,pcm.length);if(!running)break;
                     if(n<0)throw new IOException("Mikrofon okuma hatası "+n);
                     if(n==0||paused)continue;
+                    AudioSink target=sink;if(target!=null)target.audio(pcm,n);
                     if(recognizer.acceptWaveForm(pcm,n)){
                         String result=recognizer.getResult();previous="";main.post(()->{if(running)listener.onResult(result);});
                     }else{
@@ -76,3 +79,4 @@ final class DuplexSpeech {
         record.release();recognizer.close();
     }
 }
+
