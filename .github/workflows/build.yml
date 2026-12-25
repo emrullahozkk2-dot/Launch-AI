@@ -43,6 +43,10 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/conversation-tests" app/src/main/java/com/emo/launchai/VoiceCommands.java app/src/main/java/com/emo/launchai/FaultSession.java app/src/main/java/com/emo/launchai/SpeechTurn.java tools/ConversationTest.java
           java -cp "$RUNNER_TEMP/conversation-tests" com.emo.launchai.ConversationTest
+      - name: OpenAI baglanti hata testleri
+        run: |
+          javac -d "$RUNNER_TEMP/openai-tests" app/src/main/java/com/emo/launchai/OpenAIStatus.java tools/OpenAIStatusTest.java
+          java -cp "$RUNNER_TEMP/openai-tests" com.emo.launchai.OpenAIStatusTest
       - run: gradle assembleDebug
       - name: Imzali APK icinden modeli kur ve dogrula
         run: |
@@ -85,4 +89,5 @@ jobs:
           else
             gh release create latest launch-ai.apk --title "Launch AI $VN (uyumluluk)" --notes "$NOTES" --target "$GITHUB_SHA" --latest=false
           fi
+
 

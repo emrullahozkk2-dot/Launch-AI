@@ -428,7 +428,8 @@ public class Reader extends AccessibilityService {
     void agent(final String command) {
         if (agentBusy) interruptSpeech();
         final String key = prefs().getString("key", "").replaceAll("\\s", "");
-        final String openai = prefs().getString("openai_key","").trim();
+        final String openai;
+        try {openai=OpenAIKeyStore.get(this);} catch(Exception e){showPanel("OpenAI anahtarı cihazda okunamadı. Ayarlardan yeniden kaydet.");speak("OpenAI anahtarını yeniden kaydetmen gerekiyor.");return;}
         if (key.isEmpty() && openai.isEmpty()) {
             eye(ERR);
             speak("API anahtarı kayıtlı değil.");
@@ -740,7 +741,8 @@ public class Reader extends AccessibilityService {
         String user="Seçilen hata kodu: "+fault.code+"\nEkrandaki açıklama: "+safeLabel+
             "\nKullanıcının sorusu: "+question.replaceAll("(?i)\\b[A-HJ-NPR-Z0-9]{17}\\b","[VIN gizlendi]");
         showFaultPanel(fault,"Hata: "+fault.line()+"\nOlası sebepler araştırılıyor...");
-        String openai=prefs().getString("openai_key","").trim();
+        String openai;
+        try {openai=OpenAIKeyStore.get(this);} catch(Exception e){showFaultPanel(fault,"OpenAI anahtarı cihazda okunamadı. Ayarlardan yeniden kaydet.");speak("OpenAI anahtarını yeniden kaydetmen gerekiyor.");return;}
         String anthropic=prefs().getString("key","").trim();
         if(openai.isEmpty()&&anthropic.isEmpty()){
             showFaultPanel(fault,"Hata: "+fault.line()+"\nAyrıntılı açıklama için Launch AI ayarlarında OpenAI veya Anthropic API anahtarını kaydet.");
@@ -759,28 +761,10 @@ public class Reader extends AccessibilityService {
     }
 
     void callOpenAI(String key,String system,String user,Cb cb){
+        final String model=prefs().getString("openai_model",OpenAIClient.DEFAULT_MODEL);
         new Thread(()->{
-            String answer;boolean error=false;HttpURLConnection c=null;
-            try{
-                JSONObject body=new JSONObject();body.put("model",prefs().getString("openai_model","gpt-6.2-sol"));
-                body.put("max_completion_tokens",1400);body.put("store",false);
-                JSONArray msgs=new JSONArray();
-                msgs.put(new JSONObject().put("role","developer").put("content",system));
-                msgs.put(new JSONObject().put("role","user").put("content",user));
-                body.put("messages",msgs);
-                c=(HttpURLConnection)new URL("https://api.openai.com/v1/chat/completions").openConnection();
-                c.setRequestMethod("POST");c.setDoOutput(true);c.setConnectTimeout(15000);c.setReadTimeout(60000);
-                c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("Authorization","Bearer "+key);
-                try(OutputStream out=c.getOutputStream()){out.write(body.toString().getBytes("UTF-8"));}
-                int status=c.getResponseCode();
-                if(status>=400){error=true;answer="OpenAI API hatası "+status+". Anahtarı, modeli ve API bakiyesini kontrol et.";}
-                else{
-                    answer=new JSONObject(readAll(c.getInputStream())).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content").trim();
-                    if(answer.isEmpty()){error=true;answer="OpenAI boş yanıt döndürdü.";}
-                }
-            }catch(Exception e){error=true;answer="OpenAI bağlantısı başarısız: "+e.getClass().getSimpleName();}
-            finally{if(c!=null)c.disconnect();}
-            final String result=answer;final boolean failed=error;handler.post(()->cb.done(result,failed));
+            OpenAIClient.Result result=OpenAIClient.request(key,model,system,user,false);
+            handler.post(()->cb.done(result.text,result.error));
         },"cudi-openai").start();
     }
 
@@ -801,4 +785,5 @@ public class Reader extends AccessibilityService {
         super.onDestroy();
     }
 }
+
 
