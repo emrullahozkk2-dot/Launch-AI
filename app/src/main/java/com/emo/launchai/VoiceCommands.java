@@ -57,12 +57,12 @@ final class VoiceCommands {
     }
     static boolean explicitNavigation(String raw){
         String t=fold(raw);
-        return !t.matches(".*\\b(nedir|neden|nasil|ne demek|acikla)\\b.*") && t.matches(".*\\b(ac|gir|sec|git|gec|don|goster|baslat|calistir|girelim|acalim|tikla|dokun|bas|ilerle|kaydir)\\b.*");
+        return !t.matches(".*\\b(nedir|neden|nasil|ne demek|acikla)\\b.*") && t.matches(".*\\b(ac|gir|sec|git|gec|don|goster|baslat|calistir|girelim|acalim|tikla|dokun|bas|ilerle|kaydir|acar misin|girer misin|secer misin|tiklar misin|basar misin)\\b.*");
     }
     static boolean localDiagnosis(String raw) {
         String t = fold(raw);
         if (t.matches(".*\\b(nedir|neden|nasil|ne demek|acikla)\\b.*")) return false;
-        return t.matches("(?:(?:launch|lanc|lunch) )?(?:(?:yerel|local|locale|lokal) (?:tani(?:lama|lamaya|lamayi|lama ya|lama yi| lama| lamaya| lamayi)?|tanimla|tanimlama|teshis|diagnos(?:is|e)|diagnostic|diagnostica))(?: (?:gir|ac|baslat|git|girelim|yap|acalim|menusu|menuye|goster))?(?: lutfen)?");
+        return t.matches("(?:(?:launch|lanc|lunch) )?(?:(?:yerel|local|locale|lokal) (?:tani(?:lama|lamaya|lamayi|lama ya|lama yi| lama| lamaya| lamayi)?|tanimla|tanimlama|teshis|diagnos(?:is|e)|diagnostic|diagnostica))(?: (?:gir|ac|baslat|git|girelim|yap|acalim|menusu|menuye|goster|girer misin|acar misin))?(?: lutfen)?");
     }
 
     static boolean localLabel(String raw) {

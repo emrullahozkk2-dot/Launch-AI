@@ -21,7 +21,14 @@ final class ScreenOcr {
             int width=bitmap.getWidth(),height=bitmap.getHeight();
             try{recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener(text->{
                 List<Label> labels=new ArrayList<>();
-                for(Text.TextBlock block:text.getTextBlocks())for(Text.Line line:block.getLines())if(line.getBoundingBox()!=null&&!line.getText().trim().isEmpty())labels.add(new Label(line.getText(),line.getBoundingBox()));
+                for(Text.TextBlock block:text.getTextBlocks()){
+                    boolean equivalent=false;String joined=block.getText().replace('\n',' ');
+                    for(Text.Line line:block.getLines())if(line.getBoundingBox()!=null&&!line.getText().trim().isEmpty()){
+                        labels.add(new Label(line.getText(),line.getBoundingBox()));
+                        if(NavigationPolicy.key(line.getText()).equals(NavigationPolicy.key(joined)))equivalent=true;
+                    }
+                    if(block.getLines().size()>1&&!equivalent&&block.getBoundingBox()!=null)labels.add(new Label(joined,block.getBoundingBox()));
+                }
                 bitmap.recycle();callback.done(labels,width,height,null);
             }).addOnFailureListener(e->{bitmap.recycle();callback.done(Collections.emptyList(),width,height,"Yerel ekran yazı tanıma başarısız.");});}catch(Exception e){bitmap.recycle();callback.done(Collections.emptyList(),width,height,"Yerel ekran yazı tanıma başlatılamadı.");}
         };

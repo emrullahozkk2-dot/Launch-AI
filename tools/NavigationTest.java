@@ -6,6 +6,8 @@ public class NavigationTest {
     public static void main(String[] args){
         check(VoiceCommands.localDiagnosis("yerel tanılamaya gir"),"reported command");
         check(NavigationPolicy.matches("yerel tanılamaya gir","Local Diagnosis"),"English Launch label");
+        check(NavigationPolicy.matches("yerel tanılamaya girer misin","Local Diagnosis"),"conversational command");
+        check(NavigationPolicy.matches("BMW'ye girer misin","BMW"),"conversational brand selection");
         check(NavigationPolicy.matches("yerel tanılamaya gir","Yerel Tanılama"),"Turkish label");
         check(NavigationPolicy.matches("yerel tanılamaya gir","Yerel Tanılama / Local Diagnosis"),"parent and child labels");
         check(NavigationPolicy.matches("BMW'ye gir","BMW"),"Turkish case suffix");
