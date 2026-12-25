@@ -19,6 +19,8 @@ final class DuplexSpeech {
     private AcousticEchoCanceler aec;
     private NoiseSuppressor ns;
     private volatile boolean running, paused;
+    volatile boolean nearVoice=true;
+    private final VoiceGate gate=new VoiceGate();
     interface AudioSink { void audio(short[] pcm,int n); }
     volatile AudioSink sink;
     private Thread thread;
@@ -54,6 +56,9 @@ final class DuplexSpeech {
                     int n=record.read(pcm,0,pcm.length);if(!running)break;
                     if(n<0)throw new IOException("Mikrofon okuma hatası "+n);
                     if(n==0||paused)continue;
+                    boolean accepted=gate.allow(pcm,n,nearVoice);
+                    if(!accepted)java.util.Arrays.fill(pcm,0,n,(short)0);
+                    VoiceService.micLevel=accepted?gate.level:0;
                     AudioSink target=sink;if(target!=null)target.audio(pcm,n);
                     if(recognizer.acceptWaveForm(pcm,n)){
                         String result=recognizer.getResult();previous="";main.post(()->{if(running)listener.onResult(result);});

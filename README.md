@@ -1,4 +1,4 @@
-# Launch AI / Cudi v0.8.1
+# Launch AI / Cudi v0.9.0
 
 Android Launch X431 yardımcısı. Mevcut imzalı APK güncelleme hattı ve doğrulanmış çevrimdışı Türkçe Vosk modeli korunur.
 
@@ -28,3 +28,9 @@ GitHub Actions Android derleme, PCM dönüşüm, Vosk dosya doğrulama, ses komu
 ## v0.8.1
 - Yeni Gemini AQ. authorization key biçimi desteklenir.
 - Google anahtar doğrulaması, metin ve canlı ses bağlantıları ayrı test edilir. Hata nedeni güvenli biçimde gösterilir.
+
+## v0.9.0
+- Ana ekran: hareketli perspektifli göz; sol alt ayar menüsü.
+- Sesli yanıt öncelikli; yazılı paneller varsayılan kapalı, istenen görseller korunur.
+- Yakın ses enerji filtresi ve gürültülü ortamda uyandırma kelimesi zorunlu mod; konuşmacı kimlik doğrulaması değildir.
+- Yerel navigasyon öncelikli, Gemini TTS yedeği ve medya ses çıkışı.

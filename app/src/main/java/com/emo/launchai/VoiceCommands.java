@@ -26,6 +26,20 @@ final class VoiceCommands {
         return fold(raw).matches("(?:asistan )?(bekle|uyu|sohbeti bitir|sohbeti kapat|dinlemeyi durdur|sus|dur|sessiz ol|sus artik)");
     }
 
+    static String localAction(String raw){
+        String t=fold(raw);
+        if(sleepCommand(raw))return "sleep";
+        if(localDiagnosis(raw))return "local_diagnosis";
+        if(t.matches("(?:geri|geri git|geri don)"))return "back";
+        if(t.matches("ana ekran(?:a (?:git|don))?"))return "home";
+        if(t.matches(".*\\b(?:launch|lanc|lunch|lonc|launc|layn)\\b.*\\b(?:ac|baslat|calistir)\\b.*"))return "open_launch";
+        if(t.matches(".*\\b(?:hata|ariza|dtc) (?:kodlarini|kodlari|kodunu|kodu|listesini|listesi)? ?(?:oku|goster|listele)\\b.*"))return "read_faults";
+        return "";
+    }
+    static boolean explicitNavigation(String raw){
+        String t=fold(raw);
+        return !t.matches(".*\\b(nedir|neden|nasil|ne demek|acikla)\\b.*") && t.matches(".*\\b(ac|gir|sec|git|goster|baslat|girelim|acalim)\\b.*");
+    }
     static boolean localDiagnosis(String raw) {
         String t = fold(raw);
         if (t.matches(".*\\b(nedir|neden|nasil|ne demek|acikla)\\b.*")) return false;
@@ -37,3 +51,4 @@ final class VoiceCommands {
         return t.matches(".*\\b(?:yerel (?:tani(?:lama)?|teshis)|local diagnos(?:is|e|tics?)|diagnostica locale|lokale diagnose)\\b.*");
     }
 }
+

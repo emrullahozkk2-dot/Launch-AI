@@ -20,7 +20,7 @@ final class GeminiVoice implements LiveVoice {
     private volatile WebSocket socket;
     private volatile AudioTrack track;
     private volatile boolean closed,ready,setupReady,audioReady,muted,playing,busy,drop;
-    private volatile boolean testOnly;
+    private volatile boolean testOnly,turnAudio;
     private final String initial;
     private final Thread player;
     private final StringBuffer transcript=new StringBuffer();
@@ -79,7 +79,7 @@ final class GeminiVoice implements LiveVoice {
                 String id=f.optString("id"),name=f.optString("name"),action=args==null?"":args.optString("action"),q=args==null?"":args.optString("question");
                 main.post(()->{
                     if(closed||cancelled.remove(id))return;
-                    if(name.equals("launch_screen")&&action.equals("sleep")){listener.sleep();return;}
+                    if(name.equals("launch_screen")&&action.equals("sleep")){listener.sleep();}
                     String result=name.equals("launch_screen")?listener.tool(action,q):"İzinli olmayan araç.";
                     send(obj("toolResponse",obj("functionResponses",new JSONArray().put(obj("id",id,"name",name,"response",obj("result",result))))));
                 });
@@ -96,16 +96,19 @@ final class GeminiVoice implements LiveVoice {
             JSONArray parts=turn.optJSONArray("parts");
             if(parts!=null)for(int i=0;i<parts.length();i++){
                 JSONObject p=parts.getJSONObject(i),data=p.optJSONObject("inlineData");
-                if(data!=null&&data.optString("mimeType").startsWith("audio/pcm")){
+                if(data==null)data=p.optJSONObject("inline_data");
+                if(!p.optBoolean("thought")&&p.has("text")&&output==null)transcript.append(p.optString("text"));
+                if(data!=null&&(data.optString("mimeType",data.optString("mime_type")).toLowerCase(java.util.Locale.ROOT).startsWith("audio/pcm")||data.optString("mimeType",data.optString("mime_type")).toLowerCase(java.util.Locale.ROOT).startsWith("audio/l16"))){
                     byte[] pcm=Base64.decode(data.getString("data"),Base64.DEFAULT);
                     if(queuedBytes.addAndGet(pcm.length)>2880000){fail("Gemini Live: Ses yanıtı çok uzun.");return;}
-                    queue.offer(new Chunk(pcm,generation.get()));playing=true;busy=true;state(Reader.SPEAK);
+                    turnAudio=true;queue.offer(new Chunk(pcm,generation.get()));playing=true;busy=true;state(Reader.SPEAK);
                 }
             }
         }
         if(sc.optBoolean("turnComplete")){
             String answer=transcript.toString().trim();transcript.setLength(0);
-            if(!drop&&!muted&&!answer.isEmpty())main.post(()->{if(!closed)listener.answer(answer);});
+            boolean hadAudio=turnAudio;turnAudio=false;
+            if(!drop&&!muted&&!answer.isEmpty())main.post(()->{if(!closed){if(hadAudio)listener.answer(answer);else listener.silentAnswer(answer);}});
             busy=false;drop=false;if(!playing)state(Reader.LISTEN);
         }
     }
@@ -118,7 +121,7 @@ final class GeminiVoice implements LiveVoice {
         else drop=false;
     }
     public synchronized void interrupt(boolean cancel){
-        drop=cancel;generation.incrementAndGet();queue.clear();queuedBytes.set(0);transcript.setLength(0);
+        drop=cancel;turnAudio=false;generation.incrementAndGet();queue.clear();queuedBytes.set(0);transcript.setLength(0);
         AudioTrack t=track;if(t!=null)try{t.pause();t.flush();t.play();}catch(Exception ignored){}
         playing=false;busy=false;
     }
@@ -130,10 +133,10 @@ final class GeminiVoice implements LiveVoice {
                 try{
                     int min=AudioTrack.getMinBufferSize(candidate,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT);
                     if(min<=0)continue;
-                    t=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    t=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                         .setAudioFormat(new AudioFormat.Builder().setSampleRate(candidate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                         .setBufferSizeInBytes(Math.max(min,candidate/5)).setTransferMode(AudioTrack.MODE_STREAM).build();
-                    if(t.getState()==AudioTrack.STATE_INITIALIZED){t.play();rate=candidate;break;}
+                    if(t.getState()==AudioTrack.STATE_INITIALIZED){t.setVolume(1f);t.play();rate=candidate;break;}
                 }catch(Exception ignored){}
                 if(t!=null){try{t.release();}catch(Exception ignored){}t=null;}
             }

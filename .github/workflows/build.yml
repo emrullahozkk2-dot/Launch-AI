@@ -59,6 +59,10 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/provider-tests" app/src/main/java/com/emo/launchai/ProviderStatus.java tools/ProviderStatusTest.java
           java -cp "$RUNNER_TEMP/provider-tests" com.emo.launchai.ProviderStatusTest
+      - name: Yakın ses filtresi ve yerel komut testleri
+        run: |
+          javac -d "$RUNNER_TEMP/gate-tests" app/src/main/java/com/emo/launchai/VoiceGate.java app/src/main/java/com/emo/launchai/VoiceCommands.java tools/VoiceGateTest.java
+          java -cp "$RUNNER_TEMP/gate-tests" com.emo.launchai.VoiceGateTest
       - run: gradle assembleDebug
       - name: Imzali APK icinden modeli kur ve dogrula
         run: |

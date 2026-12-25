@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class RealtimeVoice implements LiveVoice {
     interface Listener {
         void ready(); void failed(String reason); void state(int state); void heard(String text);
-        String tool(String action,String question); void answer(String text); void sleep();
+        String tool(String action,String question); void answer(String text); default void silentAnswer(String text){answer(text);} void sleep();
     }
     private final Listener listener;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -133,7 +133,7 @@ final class RealtimeVoice implements LiveVoice {
                 String action=args.optString("action"),question=args.optString("question"),call=e.optString("call_id");
                 main.post(()->{
                     if(closed||dropAudio)return;
-                    if(action.equals("sleep")){listener.sleep();return;}
+                    if(action.equals("sleep")){listener.sleep();}
                     String result=listener.tool(action,question);
                     send(obj("type","conversation.item.create","item",obj("type","function_call_output","call_id",call,"output",result)));
                     // Local voice reads exact DTCs and confirms navigation; avoid a second competing voice.
