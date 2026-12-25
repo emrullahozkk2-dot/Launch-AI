@@ -313,7 +313,7 @@ public class VoiceService extends Service implements RecognitionListener {
         String action=FaultSession.readRequest(command)?"read_faults":VoiceCommands.localAction(command);
         if(cloud&&action.isEmpty()&&!VoiceCommands.explicitNavigation(command))return;
         if(!action.isEmpty()||VoiceCommands.explicitNavigation(command)){
-            String identity=action.isEmpty()?VoiceCommands.fold(command):action.equals("open_app")?action+":"+VoiceCommands.appTarget(command):action;
+            String identity=action.isEmpty()?VoiceCommands.fold(command):action.equals("open_app")?action+":"+VoiceCommands.appTarget(command):action.equals("web_research")?action+":"+VoiceCommands.fold(command):action;
             long now=SystemClock.elapsedRealtime();
             if(lastRoutedCloud!=cloud&&identity.equals(lastRouted)&&now-lastRoutedAt<3500)return;
             lastRouted=identity;lastRoutedCloud=cloud;lastRoutedAt=now;

@@ -71,6 +71,15 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/route-tests" app/src/main/java/com/emo/launchai/VoiceCommands.java app/src/main/java/com/emo/launchai/RobotPcm.java tools/CommandRouterTest.java
           java -cp "$RUNNER_TEMP/route-tests" com.emo.launchai.CommandRouterTest
+      - name: ELM327 protokol ve sesli ajan komut testleri
+        run: |
+          javac -d "$RUNNER_TEMP/obd-tests" app/src/main/java/com/emo/launchai/VoiceCommands.java app/src/main/java/com/emo/launchai/ObdProtocol.java tools/ObdProtocolTest.java
+          java -cp "$RUNNER_TEMP/obd-tests" com.emo.launchai.ObdProtocolTest
+      - name: Kaynakli arastirma yanit testleri
+        run: |
+          curl --fail --location --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$RUNNER_TEMP/json.jar"
+          javac -cp "$RUNNER_TEMP/json.jar" -d "$RUNNER_TEMP/web-tests" app/src/main/java/com/emo/launchai/OpenAIStatus.java app/src/main/java/com/emo/launchai/WebResearch.java tools/WebResearchTest.java
+          java -cp "$RUNNER_TEMP/web-tests:$RUNNER_TEMP/json.jar" com.emo.launchai.WebResearchTest
       - run: gradle assembleDebug
       - name: Imzali APK icinden modeli kur ve dogrula
         run: |
@@ -87,7 +96,7 @@ jobs:
           name: launch-ai-test-apk
           path: app/build/outputs/apk/debug/*.apk
       - name: Yayinla (latest)
-        if: env.LAUNCH_AI_KEYSTORE != ''
+        if: env.LAUNCH_AI_KEYSTORE != '' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

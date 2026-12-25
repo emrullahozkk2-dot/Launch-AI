@@ -29,6 +29,10 @@ final class VoiceCommands {
     static String localAction(String raw){
         String t=fold(raw).replaceFirst("^(?:lutfen |cudi |asistan )","").replaceFirst(" lutfen$","");
         if(sleepCommand(raw))return "sleep";
+        if(t.matches(".*\\b(?:internetten|internette|webde|web den|webden|arastir|arastirma yap)\\b.*")||(!t.contains("uygulama")&&t.matches(".*\\b(?:haberler|haberleri|haberlerini|guncel haber|son dakika)\\b.*")))return "web_research";
+        if(t.matches("(?:(?:araci|arabayi|motoru|obd|obd2) (?:tara|tarama yap)|(?:arac|motor|obd|obd2) taramasi(?: yap| baslat)?)"))return "obd_scan";
+        if(t.matches("(?:(?:hata|ariza)(?: kodlarini| kodu| kodlarini|lari|yi)?|kodlari) (?:sil|temizle)"))return "obd_clear";
+        if(t.matches("(?:elm(?:327)? |obd )?(?:canli veri(?:leri| degerleri| deger)?|canli degerler(?:i)?)(?: (?:oku|goster|kontrol et|kontrolu yap|yorumla|analiz et))?"))return "live_data";
         if(localDiagnosis(raw))return "local_diagnosis";
         if(t.matches("(?:geri|geri (?:git|don|gec|cik)|bir geri|onceki ekrana (?:git|don|gec))"))return "back";
         if(t.matches("(?:(?:tablet|telefon|android|cihaz) )?ana ekran(?:a|ina|i|ini)?(?: (?:git|don|gec|ac|goster|cik|getir|gecelim|donelim))?")||t.matches("(?:anasayfa|ana sayfa)(?:ya|yi)?(?: (?:git|don|gec|ac|goster))?")||t.matches("home(?: screen)?"))return "home";

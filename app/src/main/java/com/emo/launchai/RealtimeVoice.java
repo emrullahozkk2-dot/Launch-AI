@@ -88,7 +88,7 @@ final class RealtimeVoice implements LiveVoice {
         JSONObject output=compatibility?obj("format",format):obj("format",format,"voice","marin");
         if(compatibility){input=obj("format",format,"turn_detection",obj("type","server_vad","silence_duration_ms",500,"create_response",true,"interrupt_response",true));}
         JSONObject tool=obj("type","function","name","launch_screen","description","Kullanıcının açık isteğine göre Launch ekranını oku, seçilen hata şemasını göster veya güvenli navigasyon yap.",
-            "parameters",obj("type","object","properties",obj("action",obj("type","string","enum",new JSONArray(java.util.Arrays.asList("screen","fault","open_launch","local_diagnosis","read_faults","back","home","sleep"))),"question",obj("type","string")),"required",new JSONArray(java.util.Arrays.asList("action","question"))));
+            "parameters",obj("type","object","properties",obj("action",obj("type","string","enum",new JSONArray(java.util.Arrays.asList("screen","fault","obd_report","open_launch","local_diagnosis","read_faults","back","home","sleep"))),"question",obj("type","string")),"required",new JSONArray(java.util.Arrays.asList("action","question"))));
         send(obj("type","session.update","session",obj("type","realtime","instructions",SYSTEM,"output_modalities",new JSONArray().put("audio"),
             "audio",obj("input",input,"output",output),"tools",new JSONArray().put(tool),"tool_choice","auto","max_output_tokens",1000)));
     }
