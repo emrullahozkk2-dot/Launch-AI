@@ -39,7 +39,7 @@ final class Providers {
             c.setRequestProperty("Content-Type","application/json");
             c.setRequestProperty(gem?"x-goog-api-key":"Authorization",gem?key:"Bearer "+key);
             try(OutputStream out=c.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}
-            int status=c.getResponseCode();if(status<200||status>=300)return error(ProviderStatus.error(p,status));
+            int status=c.getResponseCode();if(status<200||status>=300)return error(ProviderStatus.error(p,status,googleReason(c)));
             StringBuilder sb=new StringBuilder();try(java.io.Reader in=new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8)){
                 char[] b=new char[4096];int n;while((n=in.read(b))!=-1){if(sb.length()+n>1000000)throw new IOException();sb.append(b,0,n);}
             }
@@ -59,6 +59,36 @@ final class Providers {
             return answer.trim().isEmpty()||answer.equals("null")?error(ProviderStatus.label(p)+": Boş veya engellenmiş yanıt."):new OpenAIClient.Result(answer.trim(),false);
         }catch(Exception e){return error(ProviderStatus.label(p)+": Bağlantı veya yanıt hatası ("+e.getClass().getSimpleName()+").");}
         finally{if(c!=null)c.disconnect();}
+    }
+    // Independent authentication check: no audio, prompt or photo is sent.
+    static OpenAIClient.Result verifyGeminiKey(String key){
+        if(!ProviderStatus.validKey(ProviderStatus.GEMINI,key))return error("Gemini anahtarı kayıtlı değil veya biçimi hatalı (AQ. / AIza).");
+        HttpURLConnection c=null;
+        try{
+            c=(HttpURLConnection)new URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1").openConnection();
+            c.setInstanceFollowRedirects(false);c.setRequestMethod("GET");c.setConnectTimeout(15000);c.setReadTimeout(20000);
+            c.setRequestProperty("x-goog-api-key",key);
+            int status=c.getResponseCode();
+            if(status>=200&&status<300)return new OpenAIClient.Result("Gemini anahtarı Google tarafından kabul edildi. Şimdi metin ve canlı ses testlerini yap.",false);
+            return error(ProviderStatus.error(ProviderStatus.GEMINI,status,googleReason(c)));
+        }catch(Exception e){return error("Gemini anahtar testi: ağ bağlantısı hatası ("+e.getClass().getSimpleName()+").");}
+        finally{if(c!=null)c.disconnect();}
+    }
+    private static String googleReason(HttpURLConnection c){
+        try{
+            InputStream raw=c.getErrorStream();if(raw==null)return "";
+            ByteArrayOutputStream data=new ByteArrayOutputStream();
+            try(InputStream in=raw){byte[] b=new byte[2048];int n;while((n=in.read(b))!=-1){if(data.size()+n>32768)return "";data.write(b,0,n);}}
+            return googleReason(new JSONObject(new String(data.toByteArray(),StandardCharsets.UTF_8)));
+        }catch(Exception ignored){return "";}
+    }
+    static String googleReason(JSONObject json){
+        JSONObject error=json.optJSONObject("error");if(error==null)return "";
+        JSONArray details=error.optJSONArray("details");
+        if(details!=null)for(int i=0;i<details.length();i++){
+            JSONObject d=details.optJSONObject(i);if(d!=null&&d.has("reason"))return d.optString("reason","");
+        }
+        return "";
     }
     static OpenAIClient.Result vision(Context c,String question,String base64)throws Exception{
         String p=selected(c),k=key(c,p);

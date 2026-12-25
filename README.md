@@ -1,4 +1,4 @@
-# Launch AI / Cudi v0.8.0
+# Launch AI / Cudi v0.8.1
 
 Android Launch X431 yardımcısı. Mevcut imzalı APK güncelleme hattı ve doğrulanmış çevrimdışı Türkçe Vosk modeli korunur.
 
@@ -24,3 +24,7 @@ GitHub Actions Android derleme, PCM dönüşüm, Vosk dosya doğrulama, ses komu
 - Groq (openai/gpt-oss-20b): Vosk mikrofonu + metin yanıtı + yerel Türkçe TTS; native canlı ses/fotoğraf yok.
 - OpenAI ve Anthropic korunur. Vosk çevrimdışı komutlar anahtarsız çalışır. Seçilmeyen sağlayıcıya otomatik veri gönderilmez.
 - Gemini/Groq anahtarları Android Keystore ile saklanır; canlı ve metin bağlantısı ayrı test edilir. Ücretsiz kota sınırlıdır; ücretli projelerde ücret doğabilir. Kişisel geliştirme/test için kullan; paylaşılan EEA uygulamaları için Google hizmet şartlarını kontrol et.
+
+## v0.8.1
+- Yeni Gemini AQ. authorization key biçimi desteklenir.
+- Google anahtar doğrulaması, metin ve canlı ses bağlantıları ayrı test edilir. Hata nedeni güvenli biçimde gösterilir.

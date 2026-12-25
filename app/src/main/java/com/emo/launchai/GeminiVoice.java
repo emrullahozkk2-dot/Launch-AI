@@ -33,13 +33,14 @@ final class GeminiVoice implements LiveVoice {
             @Override public void onOpen(WebSocket ws,Response response){socket=ws;if(closed){ws.cancel();return;}configure();}
             @Override public void onMessage(WebSocket ws,String text){receive(text);}
             @Override public void onMessage(WebSocket ws,ByteString bytes){receive(bytes.utf8());}
-            @Override public void onFailure(WebSocket ws,Throwable e,Response r){if(!closed)fail(r==null?"Gemini Live: Ağ bağlantısı kurulamadı ("+e.getClass().getSimpleName()+").":ProviderStatus.error(ProviderStatus.GEMINI,r.code()));}
+            @Override public void onFailure(WebSocket ws,Throwable e,Response r){if(!closed)fail(r==null?"Gemini Live: Ağ bağlantısı kurulamadı ("+e.getClass().getSimpleName()+").":ProviderStatus.error(ProviderStatus.GEMINI,r.code(),httpReason(r)));}
             @Override public void onClosing(WebSocket ws,int code,String reason){if(!closed)fail(ProviderStatus.error(ProviderStatus.GEMINI,code));}
             @Override public void onClosed(WebSocket ws,int code,String reason){if(!closed)fail(ProviderStatus.error(ProviderStatus.GEMINI,code));}
         });
         if(closed)socket.cancel();
         main.postDelayed(()->{if(!ready&&!closed)fail("Gemini Live: Oturum veya ses çıkışı zaman aşımı.");},35000);
     }
+    private static String httpReason(Response r){try{return Providers.googleReason(new JSONObject(r.peekBody(32768).string()));}catch(Exception ignored){return "";}}
     private void configure(){
         JSONObject tool=obj("name","launch_screen","description","Kullanıcı isteğiyle Launch ekranını oku, hata şemasını göster veya güvenli navigasyon yap. Navigasyon ve hata okuma sonucu yerel sesle verilir; sesle tekrar etme.",
             "parameters",obj("type","OBJECT","properties",obj("action",obj("type","STRING","enum",new JSONArray(java.util.Arrays.asList("screen","fault","open_launch","local_diagnosis","read_faults","back","home","sleep"))),"question",obj("type","STRING")),"required",new JSONArray(java.util.Arrays.asList("action","question"))));
@@ -67,7 +68,7 @@ final class GeminiVoice implements LiveVoice {
     }
     private void event(JSONObject e)throws JSONException{
         if(e.has("setupComplete")){setupReady=true;maybeReady();return;}
-        if(e.has("error")){JSONObject err=e.optJSONObject("error");fail(ProviderStatus.error(ProviderStatus.GEMINI,err==null?0:err.optInt("code",0)));return;}
+        if(e.has("error")){JSONObject err=e.optJSONObject("error");fail(ProviderStatus.error(ProviderStatus.GEMINI,err==null?0:err.optInt("code",0),Providers.googleReason(e)));return;}
         JSONObject cancellation=e.optJSONObject("toolCallCancellation");
         if(cancellation!=null){JSONArray ids=cancellation.optJSONArray("ids");if(ids!=null)for(int i=0;i<ids.length();i++)cancelled.add(ids.optString(i));}
         JSONObject call=e.optJSONObject("toolCall");
