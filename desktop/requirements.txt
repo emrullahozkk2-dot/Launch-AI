@@ -1,0 +1,8 @@
+vosk==0.3.45
+sounddevice==0.5.2
+pywinauto==0.6.9
+pyttsx3==2.98
+keyring==25.6.0
+requests>=2.32,<3
+Pillow>=11,<13
+pyinstaller>=6.12,<7

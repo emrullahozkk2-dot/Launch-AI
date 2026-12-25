@@ -1,0 +1,3 @@
+# Cudi PC (Windows x64)
+ZIP dosyasının tamamını bir klasöre çıkarıp Cudi-PC.exe açın. Ayarlarda Gemini API anahtarını Windows Credential Manager'a kaydedin. Vosk Türkçe model pakete dahildir. Mikrofon izni gerekir. Ekran görüntüsü gönderimini ayarlardan isteğe bağlı açabilirsiniz. 
+"Hey Asistan", ardından "ana ekrana geç", "Chrome aç", "ekranı oku", "arıza kodlarını oku", "canlı verileri oku ve yorumla" gibi komutları kullanın. Uygulama adları Başlat menüsündeki adla eşleşmelidir. Launch/benzeri yazılımını önce açın; uygulama kendi OBD bağlantısını kurmaz, görünen bilgileri yorumlar. Ekran okuma UI Automation desteğine bağlıdır; görsel analiz isteğe bağlıdır. Windows uygulaması imzalı değildir; Android APK'nın yerini almaz. 
