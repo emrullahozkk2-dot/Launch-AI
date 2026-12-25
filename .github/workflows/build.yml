@@ -39,6 +39,10 @@ jobs:
           python3 tools/prepare_vosk.py "$ZIP"
           javac -d "$RUNNER_TEMP/model-tests" app/src/main/java/com/emo/launchai/VoiceModelStore.java tools/VoiceModelStoreTest.java
           java -cp "$RUNNER_TEMP/model-tests" com.emo.launchai.VoiceModelStoreTest app/src/main/assets
+      - name: Sohbet ve hata listesi testleri
+        run: |
+          javac -d "$RUNNER_TEMP/conversation-tests" app/src/main/java/com/emo/launchai/VoiceCommands.java app/src/main/java/com/emo/launchai/FaultSession.java app/src/main/java/com/emo/launchai/SpeechTurn.java tools/ConversationTest.java
+          java -cp "$RUNNER_TEMP/conversation-tests" com.emo.launchai.ConversationTest
       - run: gradle assembleDebug
       - name: Imzali APK icinden modeli kur ve dogrula
         run: |
@@ -81,3 +85,4 @@ jobs:
           else
             gh release create latest launch-ai.apk --title "Launch AI $VN (uyumluluk)" --notes "$NOTES" --target "$GITHUB_SHA" --latest=false
           fi
+

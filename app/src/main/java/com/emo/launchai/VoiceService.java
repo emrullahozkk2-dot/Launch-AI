@@ -19,7 +19,7 @@ import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
 import org.vosk.android.RecognitionListener;
-import org.vosk.android.SpeechService;
+
 
 import java.io.File;
 import java.io.IOException;
@@ -28,7 +28,7 @@ import java.util.Locale;
 /** Internetsiz Türkçe ses tanıma ile "Hey Cudi" bekleyen sürekli servis. */
 public class VoiceService extends Service implements RecognitionListener {
     static final String MODEL_NAME = "vosk-tr-0.3-verified-v54";
-    static final int STATUS_VERSION = 17;
+    static final int STATUS_VERSION = 18;
     static final long SESSION_MS = 10 * 60 * 1000L;
     static VoiceService instance;
     private volatile boolean paused;
@@ -41,7 +41,7 @@ public class VoiceService extends Service implements RecognitionListener {
     };
 
     Model model;
-    SpeechService speech;
+    DuplexSpeech speech;
     PowerManager.WakeLock wakeLock;
     volatile boolean started;
     volatile boolean destroyed;
@@ -169,7 +169,7 @@ public class VoiceService extends Service implements RecognitionListener {
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("Model klasörü oluşturulamadı.");
             File md = new File(dir, MODEL_NAME);
             Reader.eye(Reader.LOAD);
-            report("v0.5.5 — APK içindeki 13 Türkçe model dosyası kontrol ediliyor...");
+            report("v0.6.0 — APK içindeki 13 Türkçe model dosyası kontrol ediliyor...");
             java.util.List<VoiceModelStore.Entry> entries = VoiceModelStore.manifest(path -> getAssets().open(path));
             if (!repair && VoiceModelStore.verified(md, entries, this::ensureRunning)) {
                 try {
@@ -196,11 +196,11 @@ public class VoiceService extends Service implements RecognitionListener {
                 model = opened;
                 opened = null;
                 Recognizer r = new Recognizer(model, 16000.0f);
-                speech = new SpeechService(r, 16000.0f);
+                try { speech = new DuplexSpeech(r, 16000); } catch (Exception e) { r.close(); throw e; }
                 if (!speech.startListening(this)) throw new IOException("Mikrofon dinlemesi başlatılamadı.");
             }
             Reader.eye(Reader.IDLE);
-            report("v0.5.5 — Vosk Türkçe hazır. Hey Asistan de.");
+            report("v0.6.0 — Vosk Türkçe hazır. Hey Asistan de. Yankı engelleme: "+(speech.echoCancellation?"açık":"yazılım filtresi"));
             // Remove only the previous model after the new recognizer is running.
             VoiceModelStore.deleteTree(new File(dir, "vosk-model-small-tr-0.3"));
         } catch (Exception | LinkageError e) {
@@ -210,7 +210,7 @@ public class VoiceService extends Service implements RecognitionListener {
             if (!destroyed && instance == this) {
                 Reader.eye(Reader.ERR);
                 String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                report("v0.5.5 ses hatası (" + phase + "): " + detail +
+                report("v0.6.0 ses hatası (" + phase + "): " + detail +
                     ". Ses modelini onar seçeneğini dene.");
             }
         }
@@ -250,6 +250,9 @@ public class VoiceService extends Service implements RecognitionListener {
         return s.toLowerCase(new Locale("tr", "TR")).trim();
     }
 
+    private boolean interruptedTurn;
+    private String lastPartial = "";
+    private int partialVotes;
     void handle(String text) {
         if (paused) return;
         String rest = VoiceCommands.afterWake(text);
@@ -259,30 +262,43 @@ public class VoiceService extends Service implements RecognitionListener {
             return;
         }
         String command = rest == null ? text : rest;
+        boolean wasInterrupt = interruptedTurn || Reader.isTalking();
+        if (Reader.isTalking()) {
+            if (!SpeechTurn.interrupt(command, Reader.spokenText())) return;
+            Reader.interruptNow();
+        }
+        interruptedTurn=false;
+        if(wasInterrupt && VoiceCommands.fold(command).matches("(dur|bekle|sus|bir dakika|dinle|yeter)")){
+            activate();Reader.caption("Dinliyorum...");return;
+        }
         if (VoiceCommands.sleepCommand(command)) {
-            sleep();
-            pause(true);
-            Reader.command("sohbeti bitir");
-            return;
+            sleep();Reader.command("sohbeti bitir");return;
         }
         if (!isAwake()) Reader.resetConversation();
         activate();
         Reader.caption("Duydum: " + command);
         Reader.eye(Reader.LISTEN);
-        pause(true);
-        if (command.trim().isEmpty()) {
-            Reader.say("Buyur, seni dinliyorum.");
-        } else {
-            Reader.command(command);
-        }
+        if (command.trim().isEmpty()) { Reader.say("Buyur, seni dinliyorum."); Reader.scheduleFaultScan(); }
+        else Reader.command(command);
     }
 
     @Override
     public void onPartialResult(String h) {
         try {
             String t = norm(new JSONObject(h).optString("partial"));
-            if (!paused && !t.isEmpty() && (isAwake() || VoiceCommands.afterWake(t) != null))
-                Reader.eye(Reader.LISTEN);
+            if (paused || t.isEmpty()) return;
+            if (isAwake() && Reader.isTalking()) {
+                if (SpeechTurn.interrupt(t, Reader.spokenText())) {
+                    // One explicit stop word or a stable non-echo partial interrupts immediately.
+                    String normalized=VoiceCommands.fold(t);
+                    if(normalized.equals(lastPartial)||normalized.startsWith(lastPartial+" "))partialVotes++;
+                    else partialVotes=1;
+                    lastPartial=normalized;
+                    if(partialVotes>=2 || normalized.matches("(dur|bekle|sus|bir dakika|dinle|yeter)") || normalized.contains(" ") || normalized.matches("egr|dpf|abs")){
+                        interruptedTurn=true;Reader.interruptNow();Reader.eye(Reader.LISTEN);
+                    }
+                } else {partialVotes=0;lastPartial="";}
+            } else if (isAwake() || VoiceCommands.afterWake(t) != null) Reader.eye(Reader.LISTEN);
         } catch (Exception ignored) {}
     }
 
@@ -292,6 +308,7 @@ public class VoiceService extends Service implements RecognitionListener {
             String t = norm(new JSONObject(h).optString("text"));
             if (!t.isEmpty()) handle(t);
         } catch (Exception ignored) {}
+        finally { partialVotes=0;lastPartial="";interruptedTurn=false; }
     }
 
     @Override
@@ -322,4 +339,5 @@ public class VoiceService extends Service implements RecognitionListener {
         super.onDestroy();
     }
 }
+
 
