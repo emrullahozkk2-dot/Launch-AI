@@ -1,6 +1,7 @@
 package com.emo.launchai;
 /** User-facing diagnostics; never echo raw server bodies which may contain secrets. */
 final class OpenAIStatus {
+    static boolean fallbackEligible(int status){return status==404;}
     static String normalizeKey(String key){
         if(key==null)return "";
         String s=key.trim();

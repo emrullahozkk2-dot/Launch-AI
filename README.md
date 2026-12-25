@@ -1,4 +1,12 @@
-# Launch AI / Cudi v1.1.0
+# Launch AI / Cudi v1.2.0
+
+## Android 10 sesli ekran kontrolü düzeltmesi
+
+Canlı ses araçları artık gerçek cihaz komutunu çalıştırır. Menü açma internet ve API kredisinden bağımsızdır. Yerel tanılama/marka/menü adları, düğmeye basma, kaydırma ve sıralı komutlar gözle–eşleştir–dokun–doğrula akışına bağlandı. Android 10 için kullanıcı onaylı ekran paylaşımı ve paketli yerel OCR eklendi. Görüntüler yerel OCR için sunucuya gönderilmez.
+
+Android 10'da Cudi ayarlarından **Android 10 ekran izleme iznini ver** seçeneğini bir kez onaylayın. “Launch aç ve yerel tanılamaya gir”, “BMW seç”, “aşağı kaydır” ve “ikinci düğmeye bas” örnek komutlardır. Kontrol uyanık oturumda Launch ile sınırlıdır; yazma/silme ve korumalı ekranlar genel gezinmeyle onaylanmaz.
+
+[Ayrıntılı hata incelemesi, kurulum, API ayrımı, testler ve resmi kaynaklar](docs/voice-screen-control.md).
 
 ## Yeni: sesli araştırma ve doğrudan ELM327
 

@@ -332,7 +332,8 @@ public class VoiceService extends Service implements RecognitionListener {
         if(!action.isEmpty()||VoiceCommands.explicitNavigation(command)||VoiceCommands.fold(command).matches(".*\\b(ekran izin testi|ekran erisim testi|ekrani kontrol et)\\b.*")){
             if(wasInterrupt)Reader.interruptNow();
             if(realtime!=null)realtime.localSpeech(true);
-            Reader.eye(Reader.THINK);Reader.command(command);return;
+            getSharedPreferences("launchai",MODE_PRIVATE).edit().putString("last_voice_command",command+" • "+(cloud?"bulut dökümü":"yerel Vosk")).apply();
+            Reader.eye(Reader.THINK);Reader.command(command,cloud?"cloud":"vosk");return;
         }
         if(realtime!=null&&!Reader.isTalking()&&!interruptedTurn)return;
         if(Reader.isTalking())Reader.interruptNow();
