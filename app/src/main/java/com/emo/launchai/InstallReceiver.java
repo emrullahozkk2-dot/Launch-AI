@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
+import android.widget.Toast;
 
 public class InstallReceiver extends BroadcastReceiver {
     @Override
@@ -16,11 +17,14 @@ public class InstallReceiver extends BroadcastReceiver {
                 try {
                     c.startActivity(confirm);
                 } catch (Exception e) {
-                    Reader.caption("Güncelleme onayı açılamadı: " + e.getMessage());
+                    show(c, "Güncelleme onayı açılamadı: " + e.getMessage());
                 }
             }
-        } else if (st != PackageInstaller.STATUS_SUCCESS) {
-            Reader.caption("Güncelleme kurulamadı: " + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+        } else if (st == PackageInstaller.STATUS_SUCCESS) {
+            show(c, "Güncelleme başarıyla kuruldu.");
+        } else {
+            show(c, "Android kurulumu reddetti (" + st + "): " + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
         }
     }
+    private void show(Context c, String text) { Reader.caption(text); Toast.makeText(c, text, Toast.LENGTH_LONG).show(); }
 }

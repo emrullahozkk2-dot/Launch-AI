@@ -18,7 +18,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.security.MessageDigest;
-import java.util.Arrays;
+
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -83,7 +83,13 @@ public class Updater {
                     long size = asset.optLong("size", -1);
                     if (!url.startsWith(DOWNLOAD_BASE) || size <= 0 ||
                         !"uploaded".equals(asset.optString("state", "uploaded"))) continue;
-                    return new Release(v, size, url, asset.optString("digest", ""));
+                    String digest = asset.optString("digest", "");
+                    if (!digest.matches("sha256:[0-9a-fA-F]{64}")) {
+                        Matcher hash = Pattern.compile("sha256=([0-9a-fA-F]{64})").matcher(json.optString("body"));
+                        if (!hash.find()) continue;
+                        digest = "sha256:" + hash.group(1);
+                    }
+                    return new Release(v, size, url, digest);
                 }
             }
             throw new IOException("Yayında kurulabilir APK bulunamadı.");
@@ -131,6 +137,7 @@ public class Updater {
                     download(release, apk);
                 }
                 verifyApk(ctx, apk, release.version);
+                note(ctx, true, "İmza doğrulandı. Android kurulum onayı bekleniyor.");
                 install(ctx, apk);
             } catch (Exception e) {
                 note(ctx, force, "Güncelleme hatası: " + e.getMessage()
@@ -166,7 +173,8 @@ public class Updater {
                 }
             }
             if (got != release.size) throw new IOException("APK indirmesi tamamlanmadı.");
-            if (release.digest.startsWith("sha256:")) {
+            if (!release.digest.matches("sha256:[0-9a-fA-F]{64}")) throw new IOException("U55-D01: Yayın özeti eksik.");
+            {
                 StringBuilder hex = new StringBuilder();
                 for (byte b : hash.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
                 if (!release.digest.substring(7).equalsIgnoreCase(hex.toString()))
@@ -179,38 +187,72 @@ public class Updater {
 
     static void verifyApk(Context ctx, File apk, long version) throws Exception {
         PackageManager pm = ctx.getPackageManager();
-        PackageInfo downloaded = pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
-        PackageInfo installed = pm.getPackageInfo(ctx.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+        PackageInfo downloaded = pm.getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+        PackageInfo installed = pm.getPackageInfo(ctx.getPackageName(), 0);
         if (downloaded == null || !ctx.getPackageName().equals(downloaded.packageName) ||
                 downloaded.getLongVersionCode() != version || version <= installed.getLongVersionCode())
-            throw new IOException("APK uygulama kimliği veya sürümü uyuşmuyor.");
-        if (downloaded.signingInfo == null || installed.signingInfo == null)
-            throw new IOException("APK imzası okunamadı.");
-        Signature[] a = downloaded.signingInfo.getApkContentsSigners();
-        Signature[] b = installed.signingInfo.getApkContentsSigners();
-        if (a == null || b == null || a.length == 0 || !Arrays.equals(a, b))
-            throw new IOException("APK imzası kurulu sürümle uyuşmuyor.");
+            throw new IOException("U55-P01: APK uygulama kimliği veya sürümü uyuşmuyor.");
+
+        // Do not rely on the OEM PackageManager archive signingInfo field:
+        // it can be null on a valid V2 signed APK. Verify the complete signed APK
+        // using Android's official cryptographic verifier and the pinned certificate.
+        try {
+            ReleaseSignature.verify(apk);
+        } catch (LinkageError unavailable) {
+            // Some OEM Java runtimes may not implement a host-verifier class.
+            // Accept only if the Android archive verifier returns the pinned signer.
+            PackageInfo archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
+            Signature[] available = archive == null || archive.signingInfo == null ? null : archive.signingInfo.getApkContentsSigners();
+            if (available == null || available.length == 0) {
+                archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNATURES);
+                available = archive == null ? null : archive.signatures;
+            }
+            if (available == null || available.length != 1 || !ReleaseSignature.trusted(available[0].toByteArray()))
+                throw new IOException("U55-S04: Bu cihazda resmi APK imzası doğrulanamadı.", unavailable);
+        }
+
+        // A readable installed signer must match; on devices unable to expose it,
+        // PackageInstaller still enforces the installed package's signing identity.
+        Signature[] installedSigners = null;
+        try {
+            PackageInfo info = pm.getPackageInfo(ctx.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+            if (info.signingInfo != null) installedSigners = info.signingInfo.getApkContentsSigners();
+        } catch (RuntimeException ignored) {}
+        if (installedSigners == null || installedSigners.length == 0) {
+            try {
+                PackageInfo info = pm.getPackageInfo(ctx.getPackageName(), PackageManager.GET_SIGNATURES);
+                installedSigners = info.signatures;
+            } catch (RuntimeException ignored) {}
+        }
+        if (installedSigners != null && installedSigners.length > 0 &&
+                (installedSigners.length != 1 || !ReleaseSignature.trusted(installedSigners[0].toByteArray())))
+            throw new IOException("U55-S03: Kurulu uygulama farklı bir sertifika kullanıyor.");
     }
 
     static void install(Context ctx, File apk) throws Exception {
         PackageInstaller pi = ctx.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        sp.setAppPackageName(ctx.getPackageName());
+        if (Build.VERSION.SDK_INT >= 31) sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
         int id = pi.createSession(sp);
-        PackageInstaller.Session s = pi.openSession(id);
-        InputStream in = new FileInputStream(apk);
-        OutputStream out = s.openWrite("launchai", 0, apk.length());
-        byte[] buf = new byte[65536];
-        int n;
-        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        s.fsync(out);
-        out.close();
-        in.close();
-        Intent i = new Intent(ctx, InstallReceiver.class);
-        i.setAction("com.emo.launchai.INSTALL_RESULT");
-        int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
-        PendingIntent pend = PendingIntent.getBroadcast(ctx, id, i, fl);
-        armedUntil = System.currentTimeMillis() + 3 * 60 * 1000L;
-        s.commit(pend.getIntentSender());
-        s.close();
+        boolean committed = false;
+        try (PackageInstaller.Session session = pi.openSession(id)) {
+            try (InputStream in = new FileInputStream(apk); OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                session.fsync(out);
+            }
+            Intent i = new Intent(ctx, InstallReceiver.class);
+            i.setAction("com.emo.launchai.INSTALL_RESULT");
+            int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            PendingIntent pend = PendingIntent.getBroadcast(ctx, id, i, fl);
+            // Keep the OS installation confirmation visible; never click it on the user's behalf.
+            armedUntil = 0;
+            session.commit(pend.getIntentSender());
+            committed = true;
+        } finally {
+            if (!committed) try { pi.abandonSession(id); } catch (Exception ignored) {}
+        }
     }
 }

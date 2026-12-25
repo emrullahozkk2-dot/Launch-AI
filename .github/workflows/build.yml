@@ -43,6 +43,13 @@ jobs:
       - name: Imzali APK icinden modeli kur ve dogrula
         run: |
           java -cp "$RUNNER_TEMP/model-tests" com.emo.launchai.VoiceModelStoreTest app/build/outputs/apk/debug/*.apk
+      - name: Resmi APK sertifikasi ve degistirilmis APK testi
+        if: env.LAUNCH_AI_KEYSTORE != ''
+        run: |
+          JAR=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.android.tools.build/apksig/8.7.3" -name 'apksig-8.7.3.jar' -type f | head -n 1)
+          test -f "$JAR"
+          javac -cp "$JAR" -d "$RUNNER_TEMP/signature-tests" app/src/main/java/com/emo/launchai/ReleaseSignature.java tools/ReleaseSignatureTest.java
+          java -cp "$JAR:$RUNNER_TEMP/signature-tests" com.emo.launchai.ReleaseSignatureTest app/build/outputs/apk/debug/*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: launch-ai-test-apk
@@ -57,18 +64,20 @@ jobs:
           test -n "$VC" && test -n "$VN"
           TAG="v$VN"
           cp app/build/outputs/apk/debug/*.apk launch-ai.apk
+          HASH=$(sha256sum launch-ai.apk | cut -d " " -f 1)
+          NOTES=$(printf "versionCode=%s\nsha256=%s" "$VC" "$HASH")
           # Publish the version-specific release first. It remains available independently.
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" launch-ai.apk --clobber
-            gh release edit "$TAG" --title "Launch AI $VN" --notes "versionCode=$VC" --latest
+            gh release edit "$TAG" --title "Launch AI $VN" --notes "$NOTES" --latest
           else
-            gh release create "$TAG" launch-ai.apk --title "Launch AI $VN" --notes "versionCode=$VC" --target "$GITHUB_SHA" --latest
+            gh release create "$TAG" launch-ai.apk --title "Launch AI $VN" --notes "$NOTES" --target "$GITHUB_SHA" --latest
           fi
           # Preserve the old tag/release endpoint for already installed versions.
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest launch-ai.apk --clobber
-            gh release edit latest --title "Launch AI $VN (uyumluluk)" --notes "versionCode=$VC" --latest=false
+            gh release edit latest --title "Launch AI $VN (uyumluluk)" --notes "$NOTES" --latest=false
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
           else
-            gh release create latest launch-ai.apk --title "Launch AI $VN (uyumluluk)" --notes "versionCode=$VC" --target "$GITHUB_SHA" --latest=false
+            gh release create latest launch-ai.apk --title "Launch AI $VN (uyumluluk)" --notes "$NOTES" --target "$GITHUB_SHA" --latest=false
           fi
